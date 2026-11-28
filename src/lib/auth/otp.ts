@@ -20,7 +20,7 @@ const MAX_ATTEMPTS = 5;
 function generateOtpCode(): string {
   const random = new Uint32Array(1);
   crypto.getRandomValues(random);
-  return String(random[0] % 1_000_000).padStart(6, "0");
+  return String(random[0] % 1_000_000).padStart(OTP_LENGTH, "0");
 }
 
 /**
@@ -78,18 +78,18 @@ async function cleanupExpiredOtps(
   `;
   
   // Clean up codes that have been attempted too many times (reset attempts)
-  const ttlMinutes = DEFAULT_OTP_TTL_SECONDS / 60;
+  const ttlModifier = `+${DEFAULT_OTP_TTL_SECONDS} seconds`;
   await db`
     UPDATE email_verification_codes 
-    SET consumed_at = datetime('now'), attempt_count = 0, expires_at = datetime('now', ?)
+    SET consumed_at = datetime('now'), attempt_count = 0, expires_at = datetime('now', ${ttlModifier})
     WHERE email = ${email} AND purpose = ${purpose} AND attempt_count >= ${MAX_ATTEMPTS - 1}
-  `, `+${ttlMinutes * 60}`; // Extend expiry for reset codes
+  `;
 }
 
 /**
- * Create a new OTP record in D1
+ * Create an OTP challenge and retain its plaintext code only for email delivery.
  */
-export async function createOtpRecord({
+async function createOtpChallenge({
   email,
   purpose,
   ttlSeconds = DEFAULT_OTP_TTL_SECONDS,
@@ -97,50 +97,55 @@ export async function createOtpRecord({
   email: string;
   purpose: "sign_in" | "sign_up" | "change_email";
   ttlSeconds?: number;
-}): Promise<EmailVerificationCode> {
+}): Promise<{ record: EmailVerificationCode; code: string }> {
   const db = getDatabase();
   
-  // Clean up old OTPs for this email/purpose first (rate limiting)
   await cleanupExpiredOtps(email, purpose);
   
-  // Generate secure OTP
   const code = generateOtpCode();
   const hash = await hashOtp(code);
-  
-  // Generate unique ID: email prefix + timestamp + random
-  const id = `${email.substring(0, 4)}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-  
+  const id = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   
-  // Insert OTP record (upsert for same code)
-  try {
-    await db`
-      INSERT INTO email_verification_codes 
+  await db`
+    INSERT INTO email_verification_codes
       (id, email, code_hash, purpose, expires_at, created_at)
-      VALUES (${id}, ${email}, ${hash}, ${purpose}, ${expiresAt}, datetime('now'))
-      ON CONFLICT(id) DO UPDATE SET 
-        code_hash = excluded.code_hash,
-        expires_at = excluded.expires_at
-    `;
-  } catch (error) {
-    // Handle duplicate key gracefully - OTP already exists for this email shortly after creation
-    const existing = await db`SELECT * FROM email_verification_codes WHERE id = ${id} LIMIT 1`;
-    if (existing[0]) {
-      return existing[0] as EmailVerificationCode;
-    }
-    throw error;
-  }
-  
+    VALUES (${id}, ${email}, ${hash}, ${purpose}, ${expiresAt}, datetime('now'))
+    ON CONFLICT(email) DO UPDATE SET
+      id = excluded.id,
+      code_hash = excluded.code_hash,
+      purpose = excluded.purpose,
+      expires_at = excluded.expires_at,
+      consumed_at = NULL,
+      attempt_count = 0,
+      created_at = excluded.created_at
+  `;
+
   return {
-    id,
-    email,
-    code_hash: hash, // Return hashed value only
-    purpose,
-    expires_at: expiresAt,
-    consumed_at: null,
-    attempt_count: 0,
-    created_at: new Date().toISOString(),
+    code,
+    record: {
+      id,
+      email,
+      code_hash: hash,
+      purpose,
+      expires_at: expiresAt,
+      consumed_at: null,
+      attempt_count: 0,
+      created_at: new Date().toISOString(),
+    },
   };
+}
+
+/**
+ * Create a new OTP record in D1 without sending it.
+ */
+export async function createOtpRecord(input: {
+  email: string;
+  purpose: "sign_in" | "sign_up" | "change_email";
+  ttlSeconds?: number;
+}): Promise<EmailVerificationCode> {
+  const { record } = await createOtpChallenge(input);
+  return record;
 }
 
 /**
@@ -153,84 +158,75 @@ export async function verifyOtp({
 }: {
   purpose: "sign_in" | "sign_up" | "change_email";
   code: string;
-  email?: string;
+  email: string;
 }): Promise<{ verified: true; email: string } | { verified: false; error: string }> {
   const db = getDatabase();
   
-  // Find active OTP for this email and purpose
-  if (email) {
-    const rows = await db`
-      SELECT id, code_hash, attempt_count 
-      FROM email_verification_codes 
-      WHERE LOWER(email) = LOWER(${email})
-        AND purpose = ${purpose}
-        AND consumed_at IS NULL
-        AND expires_at > datetime('now')
-      ORDER BY created_at DESC
-      LIMIT 1
-    `;
-    if (!rows[0] || !rows[0].code_hash) {
-      return { verified: false, error: "Code not found or expired" };
-    }
-    const codeRow = rows[0] as Pick<EmailVerificationCode, 'id' | 'code_hash' | 'attempt_count'>;
-    
-    // Check rate limiting
-    if (codeRow.attempt_count >= MAX_ATTEMPTS) {
-      return { verified: false, error: "Too many failed attempts. Please wait before trying again." };
-    }
-    
-    // Verify the code hash
-    const isHashValid = await verifyOtpHash(code, codeRow.code_hash);
-    if (!isHashValid) {
-      await db`UPDATE email_verification_codes SET attempt_count = attempt_count + 1 WHERE id = ${codeRow.id}`;
-      return { verified: false, error: "Invalid code" };
-    }
-    
-    // Mark OTP as consumed
-    await db`UPDATE email_verification_codes SET consumed_at = datetime('now') WHERE id = ${codeRow.id}`;
-    
-    return { verified: true, email };
-  }
-  
-  // If no email provided, query all active OTPs for this purpose (fallback)
   const rows = await db`
     SELECT id, code_hash, attempt_count, email
     FROM email_verification_codes 
-    WHERE purpose = ${purpose}
+    WHERE LOWER(email) = LOWER(${email})
+      AND purpose = ${purpose}
       AND consumed_at IS NULL
       AND expires_at > datetime('now')
     ORDER BY created_at DESC
     LIMIT 1
   `;
-  
   if (!rows[0] || !rows[0].code_hash) {
     return { verified: false, error: "Code not found or expired" };
   }
-  
-  const codeRow = rows[0] as Pick<EmailVerificationCode, 'id' | 'code_hash' | 'attempt_count'> & { email: string };
-  
-  // Check rate limiting
+
+  const codeRow = rows[0] as Pick<EmailVerificationCode, "id" | "code_hash" | "attempt_count"> & { email: string };
+
   if (codeRow.attempt_count >= MAX_ATTEMPTS) {
     return { verified: false, error: "Too many failed attempts. Please wait before trying again." };
   }
-  
-  // Verify the code hash
+
   const isHashValid = await verifyOtpHash(code, codeRow.code_hash);
   if (!isHashValid) {
     await db`UPDATE email_verification_codes SET attempt_count = attempt_count + 1 WHERE id = ${codeRow.id}`;
     return { verified: false, error: "Invalid code" };
   }
-  
-  // Mark OTP as consumed
+
   await db`UPDATE email_verification_codes SET consumed_at = datetime('now') WHERE id = ${codeRow.id}`;
-  
-  // Return email along with verification status
-  if (email) {
-    return { verified: true, email };
-  }
-  
-  // Fallback case - use the email from the queried row
   return { verified: true, email: codeRow.email };
+}
+
+async function createAndSendOtp({
+  email,
+  purpose,
+  name,
+}: {
+  email: string;
+  purpose: "sign_in" | "sign_up";
+  name?: string | null;
+}): Promise<EmailVerificationCode> {
+  const { record, code } = await createOtpChallenge({ email, purpose });
+
+  try {
+    await sendOtpWithTemplate({
+      to: [{ email, name }],
+      subject: "Your Garieva Prince Verification Code",
+      code,
+    });
+  } catch (sendError) {
+    try {
+      const db = getDatabase();
+      await db`
+        UPDATE email_verification_codes
+        SET consumed_at = datetime('now')
+        WHERE id = ${record.id} AND consumed_at IS NULL
+      `;
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [sendError, cleanupError],
+        "OTP delivery failed and the pending code could not be invalidated.",
+      );
+    }
+    throw sendError;
+  }
+
+  return record;
 }
 
 /**
@@ -243,19 +239,12 @@ export async function sendSignInOtp({
   email: string;
   name?: string | null;
 }): Promise<{ otpId: string }> {
-  // Create OTP record in D1
-  const otpRecord = await createOtpRecord({
+  const otpRecord = await createAndSendOtp({
     email,
     purpose: "sign_in",
+    name,
   });
-  
-  // Send via Brevo
-  await sendOtpWithTemplate({
-    to: [{ email, name }],
-    subject: `Your Garieva Prince Verification Code`,
-    code: /* We don't return the plaintext code */ "", // Use placeholder for now
-  });
-  
+
   return { otpId: otpRecord.id };
 }
 
@@ -269,19 +258,12 @@ export async function sendSignUpOtp({
   email: string;
   name?: string | null;
 }): Promise<{ otpId: string }> {
-  // Create OTP record in D1
-  const otpRecord = await createOtpRecord({
+  const otpRecord = await createAndSendOtp({
     email,
     purpose: "sign_up",
+    name,
   });
-  
-  // Send via Brevo
-  await sendOtpWithTemplate({
-    to: [{ email, name }],
-    subject: `Your Garieva Prince Verification Code`,
-    code: "",
-  });
-  
+
   return { otpId: otpRecord.id };
 }
 
@@ -298,7 +280,7 @@ export async function resendOtp({
   // Wait a bit between OTPs to prevent spam
   await new Promise(resolve => setTimeout(resolve, 1000));
   
-  return createOtpRecord({
+  return createAndSendOtp({
     email,
     purpose,
   });

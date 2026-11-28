@@ -3,7 +3,7 @@
  * 
  * Flow:
  * 1. POST /api/auth/signup with email
- * 2. Create OTP record in D1, send via Brevo
+ * 2. Create OTP record in D1 and send it via Brevo
  * 3. Client receives confirmation, enters OTP
  * 4. POST to verify OTP -> create user + session
  */
@@ -32,18 +32,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create OTP record in D1
-    const otpRecord = await import("@/lib/auth/otp").then(m => m.createOtpRecord({
+    const { sendSignUpOtp } = await import("@/lib/auth/otp");
+    await sendSignUpOtp({
       email: normalizedEmail,
-      purpose: "sign_up",
-    }));
-
-    if (!otpRecord) {
-      return NextResponse.json(
-        { error: "Failed to send verification code", code: "OTP_ERROR" },
-        { status: 500 }
-      );
-    }
+    });
 
     return NextResponse.json({
       success: true,

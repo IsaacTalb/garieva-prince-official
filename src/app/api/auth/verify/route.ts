@@ -3,7 +3,7 @@
  * 
  * Flow:
  * 1. Client enters OTP in frontend form
- * 2. POST /api/auth/verify with { code, purpose }
+ * 2. POST /api/auth/verify with { email, code, purpose }
  * 3. Verify OTP hash in D1
  * 4. Create session token and store in D1
  * 5. Set HttpOnly cookie with hashed token
@@ -14,7 +14,22 @@ import { NextRequest, NextResponse } from "next/server";
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { code, purpose } = body;
+    const { email, code, purpose } = body;
+
+    if (typeof email !== "string" || !email.includes("@")) {
+      return NextResponse.json(
+        { error: "Invalid email address" },
+        { status: 400 }
+      );
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.length < 3 || normalizedEmail.length > 255) {
+      return NextResponse.json(
+        { error: "Invalid email address" },
+        { status: 400 }
+      );
+    }
 
     // Validate OTP format (6 digits)
     if (!code || typeof code !== "string" || !/^\d{6}$/.test(code)) {
@@ -36,7 +51,7 @@ export async function POST(request: NextRequest) {
     const { verifyOtp } = await import("@/lib/auth/otp");
     const { getUserByEmail } = await import("@/lib/db/d1/users");
     
-    const result = await verifyOtp({ purpose, code });
+    const result = await verifyOtp({ email: normalizedEmail, purpose, code });
     
     if (!result.verified) {
       return NextResponse.json(
