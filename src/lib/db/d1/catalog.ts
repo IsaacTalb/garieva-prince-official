@@ -46,3 +46,47 @@ export async function getPublishedProductBySlug(
     image_alt: null,
   });
 }
+
+export async function getPublishedProductDetailsBySlug(slug: string): Promise<
+  | (PublicProduct & {
+      stock: number;
+      variants: {
+        id: string;
+        size: string | null;
+        colorName: string | null;
+        stock: number;
+      }[];
+    })
+  | null
+> {
+  const db = getDatabase();
+  const [row] = await db`
+    SELECT id, name, slug, COALESCE(description, '') AS description, stock
+    FROM products
+    WHERE is_active = 1 AND slug = ${slug}
+    LIMIT 1
+  `;
+  if (!row) return null;
+
+  const variants = await db`
+    SELECT id, size, color_name, stock
+    FROM product_variants
+    WHERE product_id = ${row.id}
+    ORDER BY created_at, id
+  `;
+
+  return {
+    ...publicProductSchema.parse({
+      ...row,
+      image_url: null,
+      image_alt: null,
+    }),
+    stock: Number(row.stock),
+    variants: variants.map((variant) => ({
+      id: String(variant.id),
+      size: variant.size == null ? null : String(variant.size),
+      colorName: variant.color_name == null ? null : String(variant.color_name),
+      stock: Number(variant.stock),
+    })),
+  };
+}

@@ -23,23 +23,24 @@ export async function getProductSubscriptions({
   variantId?: string | null;
 }): Promise<RestockSubscription[]> {
   const db = getDatabase();
-  
-  let query = `
-    SELECT * FROM restock_subscriptions
-    WHERE product_id = ${productId}
-    ${variantId ? `AND variant_id IS NULL OR variant_id = ${variantId}` : ''}
-  `;
-  
-  if (variantId) {
-    query += ` AND (user_id IS NOT NULL OR email NOT LIKE '%garieva-prince%')`;
-  } else {
-    // If no variant specified, only show subscribed emails, not bulk notification
-    query += `AND (user_id IS NOT NULL OR (email NOT LIKE 'garieva-prince%' AND status = 'active'))`;
-  }
-  
-  const rows = await db`${query}`;
-  
-  return rows.map(row => ({ ...row, user_id: row.user_id ? "subscribed" : null }));
+
+  const rows = variantId
+    ? await db`
+        SELECT * FROM restock_subscriptions
+        WHERE product_id = ${productId}
+          AND variant_id = ${variantId}
+          AND status = 'active'
+        ORDER BY created_at
+      `
+    : await db`
+        SELECT * FROM restock_subscriptions
+        WHERE product_id = ${productId}
+          AND variant_id IS NULL
+          AND status = 'active'
+        ORDER BY created_at
+      `;
+
+  return rows.map((row) => ({ ...row }));
 }
 
 /**
@@ -64,35 +65,55 @@ export async function createSubscription({
   email,
   productId,
   variantId,
+  userId,
 }: {
   email: string;
   productId: string;
   variantId?: string | null;
+  userId?: string | null;
 }): Promise<RestockSubscription | null> {
   const db = getDatabase();
-  
-  try {
-    const [result] = await db`
-      INSERT INTO restock_subscriptions (product_id, variant_id, email, status)
-      VALUES (${productId}, ${variantId}, lower(${email}), 'active')
-      ON CONFLICT(product_id, IFNULL(variant_id, ''), email) DO UPDATE SET 
-        status = 'active', notified_at = NULL
-      RETURNING id, product_id, user_id, email, status, created_at, notified_at
-    `;
-    
-    if (!result) return null;
-    
-    try {
-      return { ...result, user_id: "subscribed" };
-    } catch {
-      // Parse error in result - return as is
-      return { ...result, user_id: "subscribed" };
-    }
-  } catch (error) {
-    // Handle duplicate constraint gracefully
-    const [existing] = await db`SELECT * FROM restock_subscriptions WHERE product_id = ${productId} AND email = lower(${email}) LIMIT 1`;
-    return existing ? { ...existing, user_id: "subscribed" } : null;
-  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedVariantId = variantId ?? null;
+  const [result] = await db`
+    INSERT INTO restock_subscriptions
+      (id, product_id, variant_id, variant_key, user_id, email, email_key, status)
+    SELECT
+      ${crypto.randomUUID()}, ${productId}, ${normalizedVariantId},
+      COALESCE(${normalizedVariantId}, ''), ${userId ?? null},
+      ${normalizedEmail}, ${normalizedEmail}, 'active'
+    WHERE EXISTS (
+      SELECT 1
+      FROM products AS product
+      WHERE product.id = ${productId}
+        AND product.is_active = 1
+        AND (
+          (
+            ${normalizedVariantId} IS NULL
+            AND product.stock = 0
+            AND NOT EXISTS (
+              SELECT 1 FROM product_variants
+              WHERE product_id = product.id
+            )
+          )
+          OR EXISTS (
+            SELECT 1 FROM product_variants AS variant
+            WHERE variant.id = ${normalizedVariantId}
+              AND variant.product_id = product.id
+              AND variant.stock = 0
+          )
+        )
+    )
+    ON CONFLICT(product_id, variant_key, email_key) DO UPDATE SET
+      user_id = excluded.user_id,
+      status = 'active',
+      notified_at = NULL
+    RETURNING id, product_id, variant_id, user_id, email, status,
+      created_at, notified_at
+  `;
+
+  return result ? (result as RestockSubscription) : null;
 }
 
 /**
@@ -108,19 +129,40 @@ export async function cancelSubscription({
   email: string;
 }): Promise<boolean> {
   const db = getDatabase();
-  
-  try {
-    await db`
-      UPDATE restock_subscriptions
-      SET status = 'cancelled'
-      WHERE product_id = ${productId}
-        AND (variant_id IS NULL OR variant_id = ${variantId})
-        AND lower(email) = lower(${email})
-    `;
-    return true;
-  } catch {
-    return false;
-  }
+  const [result] = await db`
+    UPDATE restock_subscriptions
+    SET status = 'cancelled'
+    WHERE product_id = ${productId}
+      AND variant_key = ${variantId ?? ""}
+      AND email_key = lower(${email})
+      AND status = 'active'
+    RETURNING id
+  `;
+  if (!result) return false;
+  await db`
+    UPDATE restock_notification_jobs
+    SET status = 'cancelled'
+    WHERE subscription_id = ${result.id} AND status IN ('pending', 'processing')
+  `;
+  return true;
+}
+
+export async function cancelSubscriptionById(subscriptionId: string): Promise<boolean> {
+  const db = getDatabase();
+  const [result] = await db`
+    UPDATE restock_subscriptions
+    SET status = 'cancelled'
+    WHERE id = ${subscriptionId} AND status = 'active'
+    RETURNING id
+  `;
+  if (!result) return false;
+  await db`
+    UPDATE restock_notification_jobs
+    SET status = 'cancelled'
+    WHERE subscription_id = ${subscriptionId}
+      AND status IN ('pending', 'processing')
+  `;
+  return true;
 }
 
 /**
@@ -136,18 +178,14 @@ export async function removeSubscription({
   email: string;
 }): Promise<boolean> {
   const db = getDatabase();
-  
-  try {
-    await db`
-      DELETE FROM restock_subscriptions
-      WHERE product_id = ${productId}
-        AND (variant_id IS NULL OR variant_id = ${variantId})
-        AND lower(email) = lower(${email})
-    `;
-    return true;
-  } catch {
-    return false;
-  }
+  const [result] = await db`
+    DELETE FROM restock_subscriptions
+    WHERE product_id = ${productId}
+      AND variant_key = ${variantId ?? ""}
+      AND email_key = lower(${email})
+    RETURNING id
+  `;
+  return !!result;
 }
 
 /**
@@ -163,19 +201,16 @@ export async function markAsNotified({
   email: string;
 }): Promise<boolean> {
   const db = getDatabase();
-  
-  try {
-    await db`
-      UPDATE restock_subscriptions
-      SET status = 'notified', notified_at = datetime('now')
-      WHERE product_id = ${productId}
-        AND (variant_id IS NULL OR variant_id = ${variantId})
-        AND lower(email) = lower(${email})
-    `;
-    return true;
-  } catch {
-    return false;
-  }
+  const [result] = await db`
+    UPDATE restock_subscriptions
+    SET status = 'notified', notified_at = datetime('now')
+    WHERE product_id = ${productId}
+      AND variant_key = ${variantId ?? ""}
+      AND email_key = lower(${email})
+      AND status = 'active'
+    RETURNING id
+  `;
+  return !!result;
 }
 
 /**
@@ -195,8 +230,8 @@ export async function isSubscribed({
   const [result] = await db`
     SELECT 1 FROM restock_subscriptions
     WHERE product_id = ${productId}
-      AND (variant_id IS NULL OR variant_id = ${variantId})
-      AND lower(email) = lower(${email})
+      AND variant_key = ${variantId ?? ""}
+      AND email_key = lower(${email})
       AND status = 'active'
     LIMIT 1
   `;
@@ -221,12 +256,12 @@ export async function getSubscription({
   const [result] = await db`
     SELECT * FROM restock_subscriptions
     WHERE product_id = ${productId}
-      AND (variant_id IS NULL OR variant_id = ${variantId})
-      AND lower(email) = lower(${email})
+      AND variant_key = ${variantId ?? ""}
+      AND email_key = lower(${email})
     LIMIT 1
   `;
   
-  return result ? { ...result, user_id: "subscribed" } : null;
+  return result ? { ...result } : null;
 }
 
 /**
@@ -240,17 +275,23 @@ export async function bulkUnsubscribe({
   variantId?: string | null;
 }): Promise<void> {
   const db = getDatabase();
-  
-  try {
-    await db`
-      UPDATE restock_subscriptions
-      SET status = 'cancelled'
-      WHERE product_id = ${productId}
-        AND (variant_id IS NULL OR variant_id = ${variantId})
-    `;
-  } catch {
-    // Ignore if no matches
-  }
+  await db`
+    UPDATE restock_subscriptions
+    SET status = 'cancelled'
+    WHERE product_id = ${productId}
+      AND variant_key = ${variantId ?? ""}
+      AND status = 'active'
+  `;
+  await db`
+    UPDATE restock_notification_jobs
+    SET status = 'cancelled'
+    WHERE product_id = ${productId}
+      AND (
+        (variant_id IS NULL AND ${variantId ?? null} IS NULL)
+        OR variant_id = ${variantId ?? null}
+      )
+      AND status IN ('pending', 'processing')
+  `;
 }
 
 /**
@@ -264,14 +305,9 @@ export async function deleteProductSubscriptions({
   variantId?: string | null;
 }): Promise<void> {
   const db = getDatabase();
-  
-  try {
-    await db`
-      DELETE FROM restock_subscriptions
-      WHERE product_id = ${productId}
-        AND (variant_id IS NULL OR variant_id = ${variantId})
-    `;
-  } catch {
-    // Ignore if no matches
-  }
+  await db`
+    DELETE FROM restock_subscriptions
+    WHERE product_id = ${productId}
+      AND variant_key = ${variantId ?? ""}
+  `;
 }

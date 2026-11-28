@@ -7,9 +7,9 @@
 
 ---
 
-## Current Status: Phase 14 Implemented Locally; Production Migrations Pending
+## Current Status: Phase 15 Implemented Locally; Production Migrations Pending
 
-### Phases Implemented: **1-9, 11-14**
+### Phases Implemented: **1-9, 11-15**
 
 | Phase | Name | Status | Description |
 |-------|------|--------|-------------|
@@ -27,11 +27,13 @@
 | 12 | Ownership Transfer | ✅ Implemented locally | Existing-account recipient acceptance, sender confirmation, atomic ownership swap, expiry and audit |
 | 13 | Resale Marketplace | ✅ Implemented locally | Listings/photos, manual payment verification, delivery transfer, 5% fee, payout tracking |
 | 14 | Delivery Challan | ✅ Implemented locally | Admin upload/replace/remove, private R2, authorized customer access, audit history |
+| 15 | Restock Notifications | ✅ Implemented locally | Guest/account subscriptions, zero-to-positive stock triggers, retryable email outbox, signed unsubscribe links |
 
-**Current Phase**: Phase 14 implementation is complete locally. Apply migrations
+**Current Phase**: Phase 15 implementation is complete locally. Apply migrations
 `0008_ownership_transfers.sql`, `0009_resale_marketplace.sql`, and
-`0010_delivery_challan.sql` to production D1 before enabling transfers, resale,
-and delivery-document workflows.
+`0010_delivery_challan.sql`, and `0011_restock_notifications.sql` to production
+D1 before enabling their respective workflows. Do not apply production
+migrations or deploy without an approved rollout.
 
 Phase 9 does not implement NTAG 424 DNA cryptography. Tag verification remains
 `UNVERIFIED` until the physical-tag verifier and managed key infrastructure are
@@ -44,12 +46,12 @@ allocation. Claim codes are random, pepper-hashed, expire after 24 hours, and
 are emailed to the approved order's customer. No claim has been completed
 against production data during validation.
 
-The production Worker is deployed at
-`https://garieva-prince-official.isaac-talb.workers.dev`. Its sign-in page
-returns successfully, and a read-only query to `garieva-prince-prod` succeeds.
-The custom domain still reports D1 as unbound, so it has not been cut over.
-Sign-up/OTP delivery, authenticated admin workflows, R2 writes, and production
-email delivery have not yet been end-to-end tested.
+The user-reported domain checks passed for Cloudflare hosting, OpenNext
+response, root-domain redirect, and the `garieva-prince-prod` D1 binding.
+Account creation previously returned “Failed to send verification code”; OTP
+delivery has not been independently re-tested since that report. These checks
+do not validate Phase 15, and no Phase 15 production migration or deployment
+has been performed.
 Phase 12 has not been applied to production D1 or deployed. Transfers require
 the recipient to have an existing account; requests expire after seven days.
 The item status and NFC association remain unchanged during transfer.
@@ -60,6 +62,10 @@ must be supplied to customers through GP support.
 Phase 14 has not been applied to production D1 or deployed. Delivery challans
 are stored privately in R2; customer downloads are authorized against the
 current account's order and use short-lived signed URLs.
+Phase 15 has not been applied to production D1 or deployed. Restock emails
+require the Worker cron trigger, Brevo sender configuration, and migration
+`0011_restock_notifications.sql`; the migration and scheduled dispatcher are
+covered by local tests only.
 
 OpenNext builds successfully on this Windows workstation, but Wrangler preview
 returns `ChunkLoadError` at runtime with the installed OpenNext 1.19.0 and
@@ -92,7 +98,7 @@ production migration or deployment was performed.
 - `ownership_claim_codes.ts` - Claim code management (Phase 7)
 - `client.ts` - D1 client abstraction
 
-### Schema Migrations: **10 Files**
+### Schema Migrations: **11 Files**
 
 - `0001_core.sql` - Core schema (users, products, NFC, ownerships)
 - `0002_categories.sql` - Categories hierarchy
@@ -104,6 +110,7 @@ production migration or deployment was performed.
 - `0008_ownership_transfers.sql` - Ownership transfer lifecycle and active-transfer constraints (Phase 12)
 - `0009_resale_marketplace.sql` - Listings, photos, payment reservations, sale lifecycle, and payouts (Phase 13)
 - `0010_delivery_challan.sql` - Delivery document lifecycle, replacement history, and one-active-document constraint (Phase 14)
+- `0011_restock_notifications.sql` - Product/variant subscriptions, stock-transition outbox, and retryable notification jobs (Phase 15)
 
 ### Authentication: **Custom D1-backed Sessions**
 
@@ -467,7 +474,7 @@ https://github.com/IsaacTalb/garieva-prince-official
 
 ---
 
-**Current Status**: Phases 1-13 implemented locally; production migrations and end-to-end rollout remain pending
+**Current Status**: Phases 1-9 and 11-15 implemented locally; Phase 10 hardware integration and production migrations/rollout remain pending
 **Git Author**: Isaac Talb (<thaungahlaybaw@gmail.com>)  
 **Deployment Target**: Cloudflare Workers / Vercel / Railway / Render  
 

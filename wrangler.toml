@@ -1,5 +1,5 @@
 name = "garieva-prince"
-main = ".open-next/worker.js"
+main = "worker.ts"
 compatibility_date = "2024-12-30"
 compatibility_flags = [
   "nodejs_compat",
@@ -31,6 +31,9 @@ NODE_ENV = "development"
 DATABASE_URL = "cloudflare:D1:garieva-prince-dev"
 CLOUDFLARE_D1_DATABASE_NAME = "garieva-prince-dev"
 
+[triggers]
+crons = ["*/5 * * * *"]
+
 [env.production]
 name = "garieva-prince-official"
 
@@ -44,6 +47,9 @@ migrations_dir = "cloudflare/migrations"
 NODE_ENV = "production"
 DATABASE_URL = "cloudflare:D1:garieva-prince-prod"
 CLOUDFLARE_D1_DATABASE_NAME = "garieva-prince-prod"
+
+[env.production.triggers]
+crons = ["*/5 * * * *"]
 
 [env.production.assets]
 directory = ".open-next/assets"
