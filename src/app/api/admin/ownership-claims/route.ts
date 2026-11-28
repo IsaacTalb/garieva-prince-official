@@ -14,7 +14,7 @@ const issueClaimCodeSchema = z.strictObject({
 
 export async function POST(request: Request) {
   try {
-    await requireAdmin();
+    const admin = await requireAdmin();
     let body: unknown;
     try {
       body = await request.json();
@@ -59,6 +59,7 @@ export async function POST(request: Request) {
     const claim = await generateClaimCode(
       String(orderItem.product_item_id),
       parsed.data.orderId,
+      admin.id,
     );
     try {
       await sendOwnershipClaimCodeEmail({
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
         { status: error.status },
       );
     }
-    console.error("Could not issue ownership claim code:", error);
+    console.error("Could not issue ownership claim code.");
     return Response.json(
       { error: "The ownership code could not be issued. Please try again." },
       { status: 500 },

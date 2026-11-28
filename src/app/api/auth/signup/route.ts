@@ -1,91 +1,36 @@
-/**
- * Sign Up API - Custom Passwordless Auth (New User)
- * 
- * Flow:
- * 1. POST /api/auth/signup with email
- * 2. Create OTP record in D1 and send it via Brevo
- * 3. Client receives confirmation, enters OTP
- * 4. POST to verify OTP -> create user + session
- */
-
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { RESEND_COOLDOWN_SECONDS } from "@/lib/auth/otp-challenge";
+import { OtpCooldownError, sendSignUpOtp } from "@/lib/auth/otp";
+
+const emailInput = z.object({ email: z.string().trim().toLowerCase().max(255).pipe(z.email()) });
 
 export async function POST(request: NextRequest) {
+  const parsed = emailInput.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid email address", code: "INVALID_EMAIL" },
+      { status: 400 },
+    );
+  }
+
   try {
-    const body = await request.json();
-    const { email } = body;
-
-    if (!email || typeof email !== "string" || !email.includes("@")) {
-      return NextResponse.json(
-        { error: "Invalid email address", code: "INVALID_EMAIL" },
-        { status: 400 }
-      );
-    }
-
-    // Normalize email for storage
-    const normalizedEmail = email.trim().toLowerCase();
-    
-    if (normalizedEmail.length < 3 || normalizedEmail.length > 255) {
-      return NextResponse.json(
-        { error: "Invalid email address", code: "INVALID_EMAIL" },
-        { status: 400 }
-      );
-    }
-
-    const { sendSignUpOtp } = await import("@/lib/auth/otp");
-    await sendSignUpOtp({
-      email: normalizedEmail,
-    });
-
+    await sendSignUpOtp(parsed.data);
     return NextResponse.json({
       success: true,
       message: "Verification code sent. Check your email.",
     });
   } catch (error) {
-    console.error("Sign up error:", error);
-    
-    // Generic error to prevent information leakage
+    if (error instanceof OtpCooldownError) {
+      return NextResponse.json(
+        { error: "Please wait a minute between verification requests." },
+        { status: 429, headers: { "Retry-After": String(RESEND_COOLDOWN_SECONDS) } },
+      );
+    }
+    console.error("Verification code delivery failed.");
     return NextResponse.json(
       { error: "Failed to send verification code", code: "INTERNAL_ERROR" },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * Get OTP status (for debugging/admin)
- */
-export async function GET(request: NextRequest) {
-  try {
-    const url = new URL(request.url);
-    const email = url.searchParams.get("email");
-
-    if (!email) {
-      return NextResponse.json(
-        { error: "Email parameter required", code: "MISSING_EMAIL" },
-        { status: 400 }
-      );
-    }
-
-    const otpStatus = await import("@/lib/auth/otp").then(m => m.getOtpStatus(email));
-
-    if (!otpStatus) {
-      return NextResponse.json(
-        { success: true, message: "No active OTP found" },
-        { status: 200 }
-      );
-    }
-
-    return NextResponse.json({
-      expiresAt: otpStatus.expiresAt,
-      attemptCount: otpStatus.attemptCount,
-    });
-  } catch (error) {
-    console.error("Get OTP status error:", error);
-    
-    return NextResponse.json(
-      { error: "Failed to get OTP status", code: "INTERNAL_ERROR" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

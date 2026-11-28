@@ -183,7 +183,7 @@ describe('D1 Session Security', () => {
     if (fs.existsSync(sessionPath)) {
       const content = fs.readFileSync(sessionPath, 'utf8');
       
-      assert.ok(content.includes('validateSessionToken'), 'Should have session validation');
+      assert.match(content, /julianday\(expires_at\) > julianday\('now'\)/);
       assert.ok(content.includes('revokeSession'), 'Should have session revocation');
     }
   });

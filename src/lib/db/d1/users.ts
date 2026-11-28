@@ -65,6 +65,31 @@ export async function userExists(userId: string): Promise<boolean> {
   return !!result;
 }
 
+/** Called only after the submitted email challenge has been consumed. */
+export async function resolveVerifiedUserId(
+  email: string,
+  purpose: "sign_in" | "sign_up",
+): Promise<string | null> {
+  const db = getDatabase();
+  const [existing] = await db`
+    UPDATE users
+    SET email_verified_at = COALESCE(email_verified_at, datetime('now'))
+    WHERE lower(email) = ${email}
+    RETURNING id
+  `;
+  if (existing) return String(existing.id);
+  if (purpose !== "sign_up") return null;
+
+  const [created] = await db`
+    INSERT INTO users (id, email, email_verified_at)
+    VALUES (${crypto.randomUUID()}, ${email}, datetime('now'))
+    ON CONFLICT(email) DO UPDATE
+      SET email_verified_at = COALESCE(users.email_verified_at, excluded.email_verified_at)
+    RETURNING id
+  `;
+  return String(created.id);
+}
+
 /**
  * Check if a user exists by email
  */
