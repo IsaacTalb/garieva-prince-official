@@ -33,3 +33,21 @@ an administrator-selected approved order/item allocation. This database
 association is not cryptographic proof that a physical tag was tapped; the
 SDM verification boundary remains explicitly `UNVERIFIED` until hardware and
 managed-key verification are integrated.
+
+## Phase 10 hardware handoff
+
+The website selects garments and presents inventory and a checklist. A future
+local provisioning utility must use the approved PC/SC or vendor SDK to operate
+the USB reader. Browser NFC is not a hardware provisioning dependency.
+
+Before writing a hardware adapter, confirm the reader make/model and USB
+connection, operating system and driver, supported API/SDK, exact NTAG 424 DNA
+tag SKU, approved SDM/security profile, managed key access policy, and known
+test tags plus a pre-install/post-install QA procedure. Keep the adapter
+disconnected until hardware verification is possible. A UID or tag URL
+establishes an association only.
+
+The eventual flow must verify the expected chip, read its UID, associate the
+selected garment, apply the approved profile through managed keys, then verify
+the result and record pre-install and post-install QA. Keep key material out
+of the website, D1, source, logs, and plaintext configuration.

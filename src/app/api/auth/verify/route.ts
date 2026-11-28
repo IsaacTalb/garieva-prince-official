@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyOtp } from "@/lib/auth/otp";
 import { createAndSetSession } from "@/lib/auth/session";
-import { sessionCookieName, sessionTtlSeconds } from "@/lib/auth/session-token";
+import { signedInResponse } from "@/lib/auth/session-response";
 import { resolveVerifiedUserId } from "@/lib/db/d1/users";
 
 const verificationInput = z.object({
@@ -27,17 +27,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "User not found", code: "USER_NOT_FOUND" }, { status: 404 });
     }
 
-    const token = await createAndSetSession({ userId });
-    const secure = process.env.NODE_ENV === "production";
-    const response = NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store" } });
-    response.cookies.set(sessionCookieName(secure), token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure,
-      path: "/",
-      maxAge: sessionTtlSeconds,
-    });
-    return response;
+    return signedInResponse(await createAndSetSession({ userId }));
   } catch {
     console.error("OTP verification failed.");
     return NextResponse.json({ error: "Failed to verify code. Please try again." }, { status: 500 });

@@ -2,131 +2,142 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
+
+type Mode = "sign_in" | "sign_up" | "reset" | "email_code";
 
 export function SignInForm() {
   const router = useRouter();
+  const [mode, setMode] = useState<Mode>("sign_in");
   const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [purpose, setPurpose] = useState<"sign_in" | "sign_up">("sign_in");
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const isSignup = mode === "sign_up";
 
-  async function sendCode(event: FormEvent<HTMLFormElement>) {
+  function switchMode(next: Mode) {
+    setMode(next);
+    setPassword("");
+    setCode("");
+    setCodeSent(false);
+    setMessage("");
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch(`/api/auth/${purpose === "sign_in" ? "signin" : "signup"}`, {
+      let endpoint = "/api/auth/password";
+      let payload: Record<string, string> = { action: mode, email, password };
+      const requestingCode = mode !== "sign_in" && !codeSent;
+      if (requestingCode) {
+        endpoint = isSignup ? "/api/auth/signup" : "/api/auth/signin";
+        payload = { email };
+      } else if (mode === "email_code") {
+        endpoint = "/api/auth/verify";
+        payload = { email, code, purpose: "sign_in" };
+      } else if (isSignup || mode === "reset") {
+        payload.code = code;
+        if (isSignup) {
+          payload.name = name;
+          payload.phone = phone;
+        }
+      }
+
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify(payload),
       });
       const result = await response.json();
       if (!response.ok) {
-        setMessage(result.error ?? "Could not send a verification code.");
+        setMessage(result.error ?? "Please try again.");
         return;
       }
-      setCodeSent(true);
-      setMessage(result.message ?? "Check your email for a verification code.");
+      if (requestingCode) {
+        setCodeSent(true);
+      } else if (mode === "reset") {
+        switchMode("sign_in");
+        setMessage("Password updated. Sign in with your new password.");
+      } else {
+        setPassword("");
+        router.replace("/account");
+        router.refresh();
+      }
     } catch {
-      setMessage("Could not send a verification code. Please try again.");
+      setMessage("Account access is temporarily unavailable. Please try again.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function verifyCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage("");
-    try {
-      const response = await fetch("/api/auth/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code, purpose }),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        setMessage(result.error ?? "That code could not be verified.");
-        return;
-      }
-      router.push("/account");
-      router.refresh();
-    } catch {
-      setMessage("That code could not be verified. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const heading = isSignup ? "Create your account" : mode === "reset"
+    ? "Reset your password" : mode === "email_code" ? "Sign in by email" : "Sign in";
+  const showPassword = mode === "sign_in" || (isSignup && !codeSent) || (mode === "reset" && codeSent);
+  const button = mode === "sign_in" ? "Sign in" : !codeSent ? "Send verification code" :
+    mode === "reset" ? "Set new password" : isSignup ? "Verify and create account" : "Verify and sign in";
 
   return (
     <div className="sign-in-form">
-      {!codeSent ? (
-        <form onSubmit={sendCode}>
+      <div className="gp-auth-brand" aria-label="Garieva Prince">GP</div>
+      <h1>{heading}</h1>
+      <div className="gp-auth-modes" aria-label="Account options">
+        <button type="button" aria-pressed={mode === "sign_in"} onClick={() => switchMode("sign_in")} disabled={busy}>Sign in</button>
+        <button type="button" aria-pressed={isSignup} onClick={() => switchMode("sign_up")} disabled={busy}>Sign up</button>
+      </div>
+      <form onSubmit={submit}>
+        {isSignup && !codeSent && (
           <label>
-            Email address
-            <input
-              autoComplete="email"
-              type="email"
-              required
-              maxLength={255}
-              value={email}
-              onChange={(event) => setEmail(event.currentTarget.value)}
-              placeholder="you@example.com"
-            />
+            Name
+            <input autoComplete="name" required maxLength={100} value={name} onChange={(e) => setName(e.currentTarget.value)} />
           </label>
+        )}
+        {codeSent ? <p>Enter the code sent to <strong>{email}</strong>.</p> : (
           <label>
-            <span>Account action</span>
-            <select
-              value={purpose}
-              onChange={(event) =>
-                setPurpose(event.currentTarget.value === "sign_up" ? "sign_up" : "sign_in")
-              }
-            >
-              <option value="sign_in">Sign in</option>
-              <option value="sign_up">Create an account</option>
-            </select>
+            Email
+            <input autoComplete="email" type="email" required maxLength={255} value={email} onChange={(e) => setEmail(e.currentTarget.value)} />
           </label>
-          <button type="submit" className="primary-link" disabled={busy}>
-            {busy ? "Sending..." : "Send verification code"}
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={verifyCode}>
-          <p>Enter the 6-digit code sent to {email}.</p>
+        )}
+        {isSignup && !codeSent && (
+          <label>
+            Phone (optional)
+            <input autoComplete="tel" type="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.currentTarget.value)} />
+          </label>
+        )}
+        {codeSent && (
           <label>
             Verification code
-            <input
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              pattern="[0-9]{6}"
-              required
-              maxLength={6}
-              value={code}
-              onChange={(event) => setCode(event.currentTarget.value)}
-            />
+            <input autoFocus autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required maxLength={6} value={code} onChange={(e) => setCode(e.currentTarget.value)} />
           </label>
-          <div className="form-actions">
-            <button type="submit" className="primary-link" disabled={busy}>
-              {busy ? "Verifying..." : "Verify and continue"}
-            </button>
-            <button
-              type="button"
-              className="outline-button"
-              disabled={busy}
-              onClick={() => {
-                setCodeSent(false);
-                setCode("");
-                setMessage("");
-              }}
-            >
-              Change email
-            </button>
-          </div>
-        </form>
+        )}
+        {showPassword && (
+          <label>
+            {mode === "reset" ? "New password" : "Password"}
+            <input type="password" autoComplete={mode === "sign_in" ? "current-password" : "new-password"} required minLength={mode === "sign_in" ? undefined : MIN_PASSWORD_LENGTH} maxLength={MAX_PASSWORD_LENGTH} value={password} onChange={(e) => setPassword(e.currentTarget.value)} />
+            {mode !== "sign_in" && <small>Use at least {MIN_PASSWORD_LENGTH} characters.</small>}
+          </label>
+        )}
+        <button type="submit" className="primary-link" disabled={busy}>{busy ? "Please wait…" : button}</button>
+        {codeSent && (
+          <button type="button" className="outline-button" disabled={busy} onClick={() => {
+            setCodeSent(false);
+            setCode("");
+            setMessage("");
+          }}>Back to email</button>
+        )}
+      </form>
+      {mode === "sign_in" && (
+        <div className="gp-auth-alternatives">
+          <button type="button" disabled={busy} onClick={() => switchMode("reset")}>Forgot password?</button>
+          <button type="button" disabled={busy} onClick={() => switchMode("email_code")}>Use an email code</button>
+        </div>
       )}
-      <p className="form-message" role="status" aria-live="polite">{message}</p>
+      <p className="form-message" role="status">{message}</p>
     </div>
   );
 }

@@ -105,15 +105,31 @@ const getCurrentSession = cache(async (): Promise<SessionData | null> => {
 });
 
 /** Create a new session and return the opaque bearer for the cookie only. */
-export async function createAndSetSession({ userId }: { userId: string }): Promise<string> {
+export function createAndSetSession(input: { userId: string }): Promise<string>;
+export function createAndSetSession(input: { userId: string; passwordDigest: string }): Promise<string | null>;
+export async function createAndSetSession({
+  userId, passwordDigest,
+}: { userId: string; passwordDigest?: string }): Promise<string | null> {
   const token = generateSessionToken();
   const tokenHash = await hashSessionToken(token, process.env.AUTH_SESSION_SECRET);
   if (!tokenHash) throw new Error("Could not generate a session token");
   const expiresAt = new Date(Date.now() + sessionTtlSeconds * 1000).toISOString();
+  const sessionId = crypto.randomUUID();
   const db = getDatabase();
+
+  if (passwordDigest !== undefined) {
+    const [inserted] = await db`
+      INSERT INTO sessions (id, user_id, token_hash, expires_at)
+      SELECT ${sessionId}, user_id, ${tokenHash}, ${expiresAt} FROM account_passwords
+      WHERE user_id = ${userId} AND password_digest = ${passwordDigest}
+      RETURNING id
+    `;
+    return inserted ? token : null;
+  }
+
   await db`
     INSERT INTO sessions (id, user_id, token_hash, expires_at)
-    VALUES (${crypto.randomUUID()}, ${userId}, ${tokenHash}, ${expiresAt})
+    VALUES (${sessionId}, ${userId}, ${tokenHash}, ${expiresAt})
   `;
   return token;
 }
