@@ -1,3 +1,5 @@
+> For current production status, commands, and approval gates, use the [production runbook](PRODUCTION.md). This document retains historical setup guidance.
+
 # 🚀 PRODUCTION DEPLOYMENT GUIDE
 
 ## Garieva Prince — Production Setup for Vercel, Cloudflare, Railway, Render
