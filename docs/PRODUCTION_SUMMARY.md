@@ -7,7 +7,7 @@
 
 ---
 
-## Current status: Phase 17 security changes implemented locally
+## Current status: Phase 18 local release checks passed
 
 ### Phases Implemented: **1-9, 11-17**
 
@@ -31,8 +31,10 @@
 | 16 | Performance | Implemented locally | Streamed route content, client-side catalog search, and fewer database round trips |
 | 17 | Security hardening | Implemented locally | OTP and session hardening, browser request checks, NFC admin authorization, and claim issuance auditing |
 
-Phases 12–15 still require production D1 migrations `0008`–`0011` and
-an approved rollout. Phase 16 adds no migration.
+The [Phase 18 runbook](PRODUCTION.md) records the release checks and approval
+gates. Production migration status is unverified. The local workspace lacks
+Cloudflare authentication and cannot reach the Cloudflare API. All 11 repository
+migrations replayed successfully against disposable local D1.
 
 Phase 9 does not implement NTAG 424 DNA cryptography. Tag verification remains
 `UNVERIFIED` until the physical-tag verifier and managed key infrastructure are
@@ -48,20 +50,18 @@ against production data during validation.
 The user-reported domain checks passed for Cloudflare hosting, OpenNext
 response, root-domain redirect, and the `garieva-prince-prod` D1 binding.
 Account creation previously returned “Failed to send verification code.” OTP
-delivery has not been independently re-tested since that report. These checks
-do not validate Phase 15, and no Phase 15 production migration or deployment
-has been performed.
-Phase 12 has not been applied to production D1 or deployed. Transfers require
+delivery has not been independently re-tested since that report. Current production release and migration status remain unverified.
+Phase 12 transfers require
 the recipient to have an existing account; requests expire after seven days.
 The item status and NFC association remain unchanged during transfer.
-Phase 13 has not been applied to production D1 or deployed. Resale uses manual
+Phase 13 resale uses manual
 GP payment verification, separately arranged shipping, a 24-hour unpaid
 reservation, and seller-uploaded R2 photos. Production payment instructions
 must be supplied to customers through GP support.
-Phase 14 has not been applied to production D1 or deployed. Delivery challans
+Phase 14 delivery challans
 are stored privately in R2; customer downloads are authorized against the
 current account's order and use short-lived signed URLs.
-Phase 15 has not been applied to production D1 or deployed. Restock emails
+Phase 15 restock emails
 require the Worker cron trigger, Brevo sender configuration, and migration
 `0011_restock_notifications.sql`; the migration and scheduled dispatcher are
 covered by local tests only.
@@ -300,12 +300,12 @@ After deploying, test these features:
 
 ## Rollout references
 
-- [Cloudflare setup and configuration](CLOUDFLARE.md)
-- [Deployment checklist](DEPLOYMENT_CHECKLIST.md)
+- [Production runbook and launch checklist](PRODUCTION.md)
 - [Cloudflare Worker rollbacks](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)
 
 ## Rollout status
 
 Cloudflare Workers with D1 and R2 is the production target. Production
-migrations, deployment, end-to-end Brevo delivery, and physical NFC hardware
-validation remain pending. The Phase 16 local checks did not change production.
+migration state, the live release, and end-to-end Brevo delivery remain
+unverified. Physical NFC hardware validation is still blocked. Phase 18 did
+not change production.

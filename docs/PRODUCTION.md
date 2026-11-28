@@ -1,0 +1,104 @@
+# Garieva Prince production runbook
+
+Phase 18 verified the release locally against the tree of `main` at `c8671e9`, including the merged Phase 17 changes. Live readiness is blocked on the production checks below. No production deployment, migration, settings change, email, or data write was performed.
+
+## Release validation
+
+- Node.js 24.19.0 and npm 11.17.0. The project pins Node 24.19.0 and supports Node 22 or 24 for this procedure.
+- `npm ci`, typecheck, all 48 tests, Next.js production build, and OpenNext 1.19.0 build passed. Lint passed with 15 warnings and zero errors.
+- The production-config Wrangler 4.166.0 dry run passed. All 11 migration files applied to a fresh disposable local D1 database. These checks establish that the configuration bundles and the migration chain replays locally.
+- Production migration status is **unverified**. Wrangler required Cloudflare authentication, and this workspace's proxy denied access to the Cloudflare API. No migration can be classified as pending or applied from these results.
+- Earlier user-reported checks reached Cloudflare hosting and the production D1 binding. Signup previously failed to send its verification code. Production Brevo delivery still needs a new authorized test. The earlier Windows Wrangler preview reported `ChunkLoadError`. Use Linux for comparable OpenNext checks.
+
+## Worker and environment
+
+Use the `production` environment in [wrangler.toml](../wrangler.toml). It targets Worker `garieva-prince-official`. The custom `worker.ts` delegates HTTP requests to the generated OpenNext Worker and dispatches restock jobs on a five-minute cron.
+
+| Binding | Required configuration |
+| --- | --- |
+| `DB` | Cloudflare D1 database `garieva-prince-prod`, matched by its ID in Wrangler and the dashboard. If the expected database already exists, use it. Create a new database only as part of an approved new environment. |
+| `ASSETS` | Generated OpenNext static assets. Build before packaging the Worker. |
+| `WORKER_SELF_REFERENCE` | Service binding to the production Worker. Verify the target before deployment. |
+| `IMAGES` | Cloudflare Images binding in Wrangler. Check image behavior on the production route. |
+
+Audit runtime names in **Workers & Pages → garieva-prince-official → Settings → Variables and Secrets** and in the bindings view. The local dry run verifies the checked-in declarations. Dashboard secrets, public routes, and live resource access remain unverified. Keep runtime secrets in Cloudflare. Keep the deployment API token in the operator's credential store or the protected GitHub Actions production environment.
+
+| Names | Use |
+| --- | --- |
+| `NODE_ENV`, `DATABASE_URL`, `CLOUDFLARE_D1_DATABASE_NAME` | Production runtime mode, D1 adapter selector, and database label. Wrangler declares them. D1 access is through the `DB` binding. |
+| `AUTH_SESSION_SECRET`, `AUTH_OTP_PEPPER` | Worker secrets. Use independent random values of at least 32 characters. Coordinate rotation because it invalidates existing sessions, outstanding codes, or signed unsubscribe links. |
+| `AUTH_OTP_TTL_SECONDS` | Optional positive integer override. The OTP service defaults to 600 seconds. |
+| `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | Transactional API secret, verified sender, and optional sender label. OTP and claim email use these settings, as does scheduled restock email. |
+| `APP_BASE_URL` | Set the canonical HTTPS storefront origin. The restock dispatcher uses it for product and unsubscribe links. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Account identifier and scoped S3-compatible R2 credentials. Store the access key and secret key as Worker secrets. |
+| `R2_PUBLIC_BUCKET_NAME`, `R2_PRIVATE_BUCKET_NAME`, `R2_PUBLIC_BASE_URL` | Separate bucket names and the public bucket's HTTPS media origin. |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Wrangler and the protected production deployment workflow. These are operator/CI settings. |
+| `ADMIN_USER_ID` | Used by legacy category and coupon helpers. Active admin routes authorize the signed-in user through D1's `admins` table. Confirm actor-scoped authorization before exposing legacy helpers. |
+
+Auth0 and PostgreSQL entries in legacy examples do not configure the active sign-in or D1 runtime. Build in a clean checkout with no runtime-secret dotenv files. OpenNext packages dotenv inputs, and local SQLite settings can also break Worker startup.
+
+## D1 migration verification and backup
+
+Run the following from an authorized workstation with Cloudflare API connectivity. Check the account and the production `DB` binding first.
+
+```sh
+npx --no-install wrangler d1 execute DB --env production --remote \
+  --command 'SELECT name FROM d1_migrations ORDER BY id' --json
+```
+
+Compare exact names in the response with `git ls-files 'cloudflare/migrations/*.sql'`. Repository files absent from a valid ledger are recorded as unapplied. If the ledger is absent, contains unexpected rows, or differs from the schema, stop and reconcile the database and deployment history. Wrangler 4.166.0 initializes the ledger during `d1 migrations list`, so use the SELECT for the read-only check. If SQL was applied manually, a missing ledger row alone cannot establish whether its schema changes exist.
+
+The repo's 11 files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
+
+Before an approved change, record the active Worker version and UTC recovery point. Verify D1 Time Travel retention and record a bookmark using `wrangler d1 time-travel info DB --env production`. If your recovery plan uses SQL exports, export to restricted storage outside the checkout and verify restoration into a separate database. Exports contain application data.
+
+```sh
+npx --no-install wrangler d1 export DB --env production --remote \
+  --output "$D1_BACKUP_PATH"
+```
+
+Back up R2 separately with protected copies and inventory checks for both buckets. Rehearse D1 and R2 recovery in non-production, including object-key references, access policies, and reconciliation of writes made after the recovery point.
+
+## R2, Brevo, and domain
+
+- **R2**. Keep the private bucket's public access and custom domains disabled. Restrict its S3 credentials to the required buckets and operations. Public resale images use the configured public HTTPS origin. Delivery challans use short-lived signed redirects after order-owner or admin authorization. During an approved smoke test, verify access with the owner, another customer, and a signed-out browser.
+- **Brevo**. Verify the sending domain and sender, configure DNS authentication and the Worker credentials, and check provider quotas and error telemetry. After approval, send one signup OTP to an operator-controlled mailbox and verify receipt, expiry, redemption, and sign-in. Check restock delivery separately using a controlled subscription and stock change in staging first.
+- **Domain**. Confirm the canonical hostname and redirect direction, attach the custom domain to the intended Worker, and verify DNS, TLS, redirects, and the Secure host-only session cookie. Keep account, private-media, and auth traffic out of shared cache rules. A successful health response alone does not verify D1 queries, private R2 access, or Brevo delivery.
+- **NFC**. Launch cryptographic verification only after an approved NTAG 424 DNA reader, secure key custody and rotation, real SDM verification, and hardware QA. Verify tag/item association and replay rejection on actual provisioned tags. The current adapter remains unverified and the provisioning UI is a scaffold.
+
+## Approval and deployment sequence
+
+1. **Read-only preflight.** Run the ledger SELECT above and record the exact pending files, confirm the currently active Worker version and binding targets, and verify configuration names in the dashboard. Obtain an authorized account session before running remote Wrangler checks.
+2. **Approve configuration and recovery.** Confirm the launch scope and change window. Approve any required Worker secret, binding, bucket, Brevo sender/DNS, or custom-domain changes. Confirm tested backups, the rollback version, and how to reconcile intervening orders or ownership writes.
+3. **Approve any migration separately.** After confirming the ledger and schema, reviewing pending files, and taking the backup, run `npx --no-install wrangler d1 migrations apply DB --env production --remote` only if pending files were verified and approved. Re-run the SELECT and verify the expected schema before deploying the Worker.
+4. **Approve the Worker release separately.** From the approved `main` revision, run the protected **Deploy Cloudflare Worker** workflow with its production confirmation, or use `npm run deploy` from a clean, authenticated checkout. Use one release path. These operations publish the production Worker.
+5. **Approve live smoke effects separately.** Authorize the controlled Brevo OTP send, test accounts, private R2 upload, and any test order, stock change, or other production write before executing them. Verify the checklist below and stop the rollout if a launch gate fails.
+
+### Rollback
+
+Roll the Worker back to the recorded compatible version from Cloudflare deployments, or use `npx --no-install wrangler rollback <approved-version-id> --env production` with approval. Recheck routing, cron, and bindings after rollback. Treat schema and R2 recovery separately. A Worker rollback leaves D1 and R2 data in place. If a data restore is necessary, pause affected writes, quantify changes since the recovery point, obtain separate approval, and reconcile orders, ownership, and media after restoring.
+
+## Launch checklist
+
+| Area | Gate |
+| --- | --- |
+| AUTH | Verify live signup, OTP consumption, sessions, logout, and role denial. Plan for reauthentication after Phase 17 and review accounts created through the retired signup path if it was exposed. |
+| DATABASE | Record the production ledger and binding, approve any pending migrations, and rehearse restore. **Blocked on production access.** |
+| R2 | Verify public reads and private isolation using approved test objects. **Live bucket access unverified.** |
+| EMAIL | Confirm Brevo sender authentication, OTP receipt, and restock delivery. **Production email unverified.** |
+| COMMERCE | Approve real product content, variants, stock, prices, and media. Catalog reads currently return image placeholders, and storefront cart and checkout are informational or empty states. Scope the launch accordingly. |
+| PAYMENT | Approve public payment instructions and operator procedures. The storefront proof submission path is absent and its legacy approval write is disabled. Verify resale approval independently before accepting money. |
+| OWNERSHIP | Decide whether bearer claims permit gifts. Verify permitted claim and transfer workflows, role checks, and audit entries on approved data. |
+| NFC | **Blocked on hardware, reader, key custody, SDM verification, and physical QA.** Keep verified authenticity unavailable until cleared. |
+| RESALE | Approve payment instructions, shipping and payout procedures. Verify the seller, buyer, and admin flow before accepting production transactions. |
+| ADMIN | Verify named admin accounts, correct role assignments, least privilege, private document access, and audit review. |
+| PERFORMANCE | Check the deployed Worker and real mobile/catalog traffic, asset delivery, and private cache behavior. Local builds and dry runs provide no production timings. |
+| SECURITY | Verify production secrets and role assignments, aggregate abuse controls, private media isolation, session rollout, and monitoring. Confirm the canonical domain and HTTPS before sign-off. |
+
+## Provider references
+
+- [Cloudflare D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/)
+- [Cloudflare D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
+- [Cloudflare Worker rollbacks](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)
+- [Cloudflare Worker custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+- [Cloudflare R2 public buckets](https://developers.cloudflare.com/r2/buckets/public-buckets/)
