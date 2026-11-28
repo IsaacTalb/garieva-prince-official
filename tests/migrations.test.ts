@@ -34,7 +34,7 @@ test("D1 migrations apply and enforce core data constraints", async () => {
       .filter((name) => /^\d+.*\.sql$/.test(name))
       .sort();
 
-    assert.equal(migrationFiles.length, 11);
+    assert.equal(migrationFiles.length, 13);
     for (const migration of migrationFiles) {
       db.exec(await readFile(path.join(migrationsDirectory, migration), "utf8"));
     }
@@ -44,6 +44,10 @@ test("D1 migrations apply and enforce core data constraints", async () => {
     assert.ok(userColumns.includes("show_wardrobe_publicly"));
 
     db.run("INSERT INTO users (id, email) VALUES (?, ?)", ["user-1", "owner@example.test"]);
+    db.run("INSERT INTO account_passwords (user_id, password_digest) VALUES (?, ?)", ["user-1", "fixture-digest"]);
+    assert.throws(() =>
+      db.run("INSERT INTO account_passwords (user_id, password_digest) VALUES (?, ?)", ["user-1", "duplicate"]),
+    );
     assert.throws(() =>
       db.run("INSERT INTO users (id, email) VALUES (?, ?)", ["user-2", "owner@example.test"]),
     );
@@ -57,6 +61,10 @@ test("D1 migrations apply and enforce core data constraints", async () => {
     db.run(
       "INSERT INTO products (id, name, slug, price, stock) VALUES (?, ?, ?, ?, ?)",
       ["product-1", "Test piece", "test-piece", 100, 2],
+    );
+    db.run("INSERT INTO product_media (product_id, object_key) VALUES (?, ?)", ["product-1", "media-fixture"]);
+    assert.throws(() =>
+      db.run("INSERT INTO product_media (product_id, object_key) VALUES (?, ?)", ["product-1", "media-fixture"]),
     );
     db.run(
       "INSERT INTO product_items (id, product_id, public_id, serial_number) VALUES (?, ?, ?, ?)",

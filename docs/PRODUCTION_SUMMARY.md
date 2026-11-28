@@ -70,6 +70,34 @@ Phase 15 validation on Windows reported a successful OpenNext build and
 production-config dry run. Windows Wrangler preview returned `ChunkLoadError`
 with OpenNext 1.19.0 and Next.js 16.2.10.
 
+## Phase 10 and account follow-up
+
+The [NFC hardware handoff](../src/lib/nfc/README.md) lists the prerequisites.
+The checked-in adapter still returns `NOT_CONNECTED` and cannot issue a
+hardware, QA, or authenticity result.
+
+The account profile editor accepts an initially blank display name for
+existing OTP-created accounts. Saving still requires a valid display name.
+The GP account screen offers password sign-in, email-verified signup,
+password recovery, and an email-code path for existing accounts. Existing
+users can use recovery to set their first password. Recovery revokes existing
+sessions.
+
+Account Resale depended on a `product_media` table absent from the migration
+chain. The new `0013_product_media.sql` adds the expected schema. Review it and
+`0012_account_passwords.sql` through the production runbook before applying
+either migration to production. Live OTP delivery,
+production account behavior, and aggregate abuse controls still require
+operator verification. Requests to the reported live account pages were
+blocked by the cloud proxy before the storefront responded.
+
+On Node 24, typecheck, 50 tests, the Next.js production build, and the OpenNext
+build passed. Lint reported 15 warnings and zero errors. Standalone Next.js
+with disposable SQLite and Linux Worker preview with disposable D1 verified
+all six account routes, profile edits, signup, sign-in, recovery, and OTP
+replay rejection. Chromium verified the account form navigation and fields.
+These tests used seeded challenges and did not send email.
+
 ## Phase 16 performance audit
 
 | Routes | Findings and changes |
@@ -182,7 +210,7 @@ security test, or production migration was performed.
 - `ownership_claim_codes.ts` - Claim code management (Phase 7)
 - `client.ts` - D1 client abstraction
 
-### Schema Migrations: **11 Files**
+### Schema Migrations: **13 Files**
 
 - `0001_core.sql` - Core schema (users, products, NFC, ownerships)
 - `0002_categories.sql` - Categories hierarchy
@@ -195,6 +223,8 @@ security test, or production migration was performed.
 - `0009_resale_marketplace.sql` - Listings, photos, payment reservations, sale lifecycle, and payouts (Phase 13)
 - `0010_delivery_challan.sql` - Delivery document lifecycle, replacement history, and one-active-document constraint (Phase 14)
 - `0011_restock_notifications.sql` - Product/variant subscriptions, stock-transition outbox, and retryable notification jobs (Phase 15)
+- `0012_account_passwords.sql` - Salted password digests and per-account attempt limits
+- `0013_product_media.sql` - Product media references required by account resale
 
 ### Authentication: **Custom D1-backed Sessions**
 

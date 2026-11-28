@@ -38,8 +38,12 @@ type SqlJsInitializer = () => Promise<{
 type SqlJsModule = SqlJsInitializer | { default?: SqlJsInitializer };
 type SqlJsDatabaseModule = Awaited<ReturnType<SqlJsInitializer>>;
 
-let sqlBound: SQLiteDatabase | undefined;
-let transactionOpen = false;
+declare global {
+  // Next may bundle Route Handlers and Server Components separately in one process.
+  var garievaLocalSql: { database?: SQLiteDatabase; transactionOpen: boolean } | undefined;
+}
+
+const localSql = globalThis.garievaLocalSql ??= { transactionOpen: false };
 
 let SQL: SqlJsDatabaseModule | undefined;
 if (!process.env.DATABASE_URL?.trim().startsWith("cloudflare:")) {
@@ -84,10 +88,10 @@ function quoteIdentifier(identifier: string): string {
 }
 
 function getLocalDatabase(): SQLiteDatabase {
-  if (!sqlBound) {
+  if (!localSql.database) {
     throw new Error("The local SQLite database has not been initialized.");
   }
-  return sqlBound;
+  return localSql.database;
 }
 
 function toSQLiteValue(value: unknown): SQLiteValue {
@@ -103,8 +107,8 @@ function toSQLiteValue(value: unknown): SQLiteValue {
 
 function persistDatabase(): void {
   const dbUrl = process.env.DATABASE_URL;
-  const localDatabase = sqlBound;
-  if (!localDatabase || !dbUrl?.startsWith("sqlite:") || transactionOpen) return;
+  const localDatabase = localSql.database;
+  if (!localDatabase || !dbUrl?.startsWith("sqlite:") || localSql.transactionOpen) return;
 
   const dbPath = dbUrl.slice("sqlite:".length);
   if (!dbPath || dbPath === ":memory:") return;
@@ -185,7 +189,7 @@ function createDatabaseClient(): DatabaseClient {
   client.batch = async (statements) => {
     const localDatabase = getLocalDatabase();
     localDatabase.exec("BEGIN TRANSACTION");
-    transactionOpen = true;
+    localSql.transactionOpen = true;
     try {
       const changes = statements.map(({ query, params }) => {
         const statement = localDatabase.prepare(query);
@@ -199,25 +203,25 @@ function createDatabaseClient(): DatabaseClient {
         }
       });
       localDatabase.exec("COMMIT");
-      transactionOpen = false;
+      localSql.transactionOpen = false;
       persistDatabase();
       return changes;
     } catch (error) {
       localDatabase.exec("ROLLBACK");
-      transactionOpen = false;
+      localSql.transactionOpen = false;
       throw error;
     }
   };
   client.exec = (query: string) => {
     const localDatabase = getLocalDatabase();
     const results = localDatabase.exec(query);
-    if (/^\s*BEGIN\b/i.test(query)) transactionOpen = true;
+    if (/^\s*BEGIN\b/i.test(query)) localSql.transactionOpen = true;
     if (/^\s*(COMMIT|END)\b/i.test(query)) {
-      transactionOpen = false;
+      localSql.transactionOpen = false;
       persistDatabase();
     }
-    if (/^\s*ROLLBACK\b/i.test(query)) transactionOpen = false;
-    if (!transactionOpen && !/^\s*(BEGIN|COMMIT|END|ROLLBACK)\b/i.test(query)) {
+    if (/^\s*ROLLBACK\b/i.test(query)) localSql.transactionOpen = false;
+    if (!localSql.transactionOpen && !/^\s*(BEGIN|COMMIT|END|ROLLBACK)\b/i.test(query)) {
       persistDatabase();
     }
     return results;
@@ -296,7 +300,7 @@ export function getDatabase() {
     throw new Error(`Unsupported DATABASE_URL scheme: ${dbUrl.split(":")[0]}`);
   }
 
-  if (!sqlBound) {
+  if (!localSql.database) {
     if (!SQL) {
       throw new Error("SQL.js is unavailable for the configured database runtime.");
     }
@@ -308,12 +312,12 @@ export function getDatabase() {
         dbPath
       );
       if (fs.existsSync(resolvedPath)) {
-        sqlBound = new SQL.Database(fs.readFileSync(resolvedPath));
+        localSql.database = new SQL.Database(fs.readFileSync(resolvedPath));
       }
     }
-    if (!sqlBound) sqlBound = new SQL.Database();
+    if (!localSql.database) localSql.database = new SQL.Database();
 
-    const hasUsersTable = sqlBound.exec(
+    const hasUsersTable = localSql.database.exec(
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'"
     ).length > 0;
     const migrationPath = path.join(
@@ -323,22 +327,22 @@ export function getDatabase() {
       "0001_core.sql"
     );
     if (!hasUsersTable && fs.existsSync(migrationPath)) {
-      sqlBound.exec(fs.readFileSync(migrationPath, "utf8"));
+      localSql.database.exec(fs.readFileSync(migrationPath, "utf8"));
       persistDatabase();
     }
-    const hasInitializedUsersTable = sqlBound.exec(
+    const hasInitializedUsersTable = localSql.database.exec(
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'"
     ).length > 0;
     if (hasInitializedUsersTable) {
-      const userColumns = sqlBound.exec("PRAGMA table_info(users)")[0]?.values ?? [];
+      const userColumns = localSql.database.exec("PRAGMA table_info(users)")[0]?.values ?? [];
       if (!userColumns.some((column: unknown[]) => column[1] === "show_wardrobe_publicly")) {
-        sqlBound.exec(`
+        localSql.database.exec(`
           ALTER TABLE users
           ADD COLUMN show_wardrobe_publicly INTEGER NOT NULL DEFAULT 0
           CHECK (show_wardrobe_publicly IN (0, 1))
         `);
       }
-      sqlBound.exec(`
+      localSql.database.exec(`
         CREATE TABLE IF NOT EXISTS nfc_verification_events (
           id TEXT PRIMARY KEY,
           product_item_id TEXT NOT NULL,
@@ -350,7 +354,7 @@ export function getDatabase() {
         CREATE INDEX IF NOT EXISTS idx_nfc_verifications_item
           ON nfc_verification_events(product_item_id, verified_at DESC)
       `);
-      sqlBound.exec(`
+      localSql.database.exec(`
         CREATE TABLE IF NOT EXISTS ownership_transfers (
           id TEXT PRIMARY KEY,
           product_item_id TEXT NOT NULL,
@@ -389,7 +393,7 @@ export function getDatabase() {
         CREATE INDEX IF NOT EXISTS idx_transfers_recipient_user
           ON ownership_transfers(recipient_user_id, status, created_at DESC);
       `);
-      sqlBound.exec(`
+      localSql.database.exec(`
         CREATE TABLE IF NOT EXISTS resale_listings (
           id TEXT PRIMARY KEY,
           product_item_id TEXT NOT NULL,
@@ -484,7 +488,7 @@ export function getDatabase() {
         CREATE INDEX IF NOT EXISTS idx_resale_sales_unpaid_expiry
           ON resale_sales(payment_expires_at, status, payment_reference);
       `);
-      sqlBound.exec(`
+      localSql.database.exec(`
         CREATE TABLE IF NOT EXISTS order_delivery_documents (
           id TEXT PRIMARY KEY,
           order_id TEXT NOT NULL,
@@ -499,17 +503,17 @@ export function getDatabase() {
         CREATE INDEX IF NOT EXISTS idx_docs_order ON order_delivery_documents(order_id);
       `);
       const deliveryDocumentColumns =
-        sqlBound.exec("PRAGMA table_info(order_delivery_documents)")[0]?.values ?? [];
+        localSql.database.exec("PRAGMA table_info(order_delivery_documents)")[0]?.values ?? [];
       const hadDeliveryDocumentStatus = deliveryDocumentColumns.some(
         (column: unknown[]) => column[1] === "status",
       );
       if (!hadDeliveryDocumentStatus) {
-        sqlBound.exec(`
+        localSql.database.exec(`
           ALTER TABLE order_delivery_documents
           ADD COLUMN status TEXT NOT NULL DEFAULT 'active'
           CHECK (status IN ('active', 'replaced', 'removed'))
         `);
-        sqlBound.exec(`
+        localSql.database.exec(`
           UPDATE order_delivery_documents
           SET status = 'replaced'
           WHERE id IN (
@@ -525,16 +529,34 @@ export function getDatabase() {
         `);
       }
       if (!deliveryDocumentColumns.some((column: unknown[]) => column[1] === "replaced_by")) {
-        sqlBound.exec(
+        localSql.database.exec(
           "ALTER TABLE order_delivery_documents ADD COLUMN replaced_by TEXT",
         );
       }
-      sqlBound.exec(`
+      localSql.database.exec(`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_delivery_challan_per_order
           ON order_delivery_documents(order_id)
           WHERE status = 'active';
         CREATE INDEX IF NOT EXISTS idx_delivery_challan_history
           ON order_delivery_documents(order_id, uploaded_at DESC);
+      `);
+      localSql.database.exec(`
+        CREATE TABLE IF NOT EXISTS account_passwords (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          password_digest TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+          window_started_at INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS product_media (
+          id INTEGER PRIMARY KEY,
+          product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+          object_key TEXT NOT NULL,
+          alt_text TEXT,
+          position INTEGER,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE (product_id, object_key)
+        )
       `);
       persistDatabase();
     }

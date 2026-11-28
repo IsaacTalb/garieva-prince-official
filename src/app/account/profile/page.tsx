@@ -2,13 +2,13 @@ import { AccountNavigation } from "@/components/account/account-navigation";
 import { ProfileForm } from "@/components/account/profile-form";
 import { PageIntro } from "@/components/shared/page-intro";
 import { requirePageUser } from "@/lib/auth/session";
-import { profileSchema } from "@/schemas/user";
+import type { ProfileInput } from "@/schemas/user";
 
 export const metadata = { title: "Profile settings" };
 
 export default async function AccountProfilePage() {
   const user = await requirePageUser();
-  const profile = profileSchema.parse({
+  const profile: ProfileInput = {
     display_name: user.display_name ?? "",
     username: user.username,
     phone: user.phone,
@@ -24,7 +24,7 @@ export default async function AccountProfilePage() {
     show_facebook: user.show_facebook,
     show_tiktok: user.show_tiktok,
     show_telegram: user.show_telegram,
-  });
+  };
 
   return (
     <>

@@ -48,7 +48,7 @@ npx --no-install wrangler d1 execute DB --env production --remote \
 
 Compare exact names in the response with `git ls-files 'cloudflare/migrations/*.sql'`. Repository files absent from a valid ledger are recorded as unapplied. If the ledger is absent, contains unexpected rows, or differs from the schema, stop and reconcile the database and deployment history. Wrangler 4.166.0 initializes the ledger during `d1 migrations list`, so use the SELECT for the read-only check. If SQL was applied manually, a missing ledger row alone cannot establish whether its schema changes exist.
 
-The repo's 11 files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
+The first 11 migration files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. The later account update adds the password credential table in `0012` and the product media table used by account resale in `0013`. Verify both tables against the production ledger and actual schema before deploying that update. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
 
 Before an approved change, record the active Worker version and UTC recovery point. Verify D1 Time Travel retention and record a bookmark using `wrangler d1 time-travel info DB --env production`. If your recovery plan uses SQL exports, export to restricted storage outside the checkout and verify restoration into a separate database. Exports contain application data.
 
@@ -82,7 +82,7 @@ Roll the Worker back to the recorded compatible version from Cloudflare deployme
 
 | Area | Gate |
 | --- | --- |
-| AUTH | Verify live signup, OTP consumption, sessions, logout, and role denial. Plan for reauthentication after Phase 17 and review accounts created through the retired signup path if it was exposed. |
+| AUTH | Verify live signup, password sign-in and reset, OTP consumption and compatibility sign-in, sessions, logout, and role denial. Plan for reauthentication after Phase 17 and review accounts created through the retired signup path if it was exposed. |
 | DATABASE | Record the production ledger and binding, approve any pending migrations, and rehearse restore. **Blocked on production access.** |
 | R2 | Verify public reads and private isolation using approved test objects. **Live bucket access unverified.** |
 | EMAIL | Confirm Brevo sender authentication, OTP receipt, and restock delivery. **Production email unverified.** |

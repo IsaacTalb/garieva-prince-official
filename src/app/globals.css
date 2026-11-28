@@ -252,3 +252,42 @@ dialog::backdrop { background: #00000055; backdrop-filter: blur(3px); }
 @media (max-width:767px) { .home-showcase { padding: 0 16px; } .floating-products { grid-template-columns: 1fr 1fr; gap: 32px; min-height: 680px; padding: 50px 7%; } .floating-product { margin-top: 25px; } .floating-product:nth-child(even) { margin-top: 200px; } .floating-product:nth-child(odd) { margin-top: 0; } .footer-grid { gap: 32px 20px; grid-template-columns: repeat(2,minmax(0,1fr)); } .footer-grid > :last-child { grid-column: 1/-1; } .site-footer { padding: 40px 16px; } .brand-signoff { padding-bottom: 32px; } .checkout-grid,.product-detail { grid-template-columns: 1fr; } .page-intro { padding: 32px 16px 8px; } .page-content { padding: 24px 16px 48px; } .profile-fields { grid-template-columns: 1fr; } .product-caption { opacity: 1; } .admin-topbar { padding: 8px 16px; } }
 @media (max-width:380px) { .header-wordmark { font-size: 16px; } .header-actions { gap: 0; } .header-actions .icon-button { width: 34px; } .header-glass { padding: 0 4px; } .wordmark { font-size: 18px; } }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
+.gp-auth-page {
+  min-height: min(780px, 90vh);
+  display: grid;
+  place-items: start center;
+  padding-block: clamp(30px, 7vw, 82px);
+  background: radial-gradient(ellipse at 12% 5%, #d4e4e7 0%, transparent 55%),
+    radial-gradient(ellipse at 90% 20%, #ebdfea 0%, transparent 55%), #f4f3f5;
+}
+.gp-auth-card {
+  width: min(100%, 460px);
+  padding: clamp(22px, 6vw, 38px);
+  border-radius: 28px;
+  color: #20202a;
+}
+.gp-auth-brand { font-size: 26px; font-weight: 750; letter-spacing: -.08em; }
+.gp-auth-card h1 { margin: 8px 0 18px; font-size: clamp(24px, 6vw, 34px); }
+.gp-auth-modes {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #33334914;
+}
+.gp-auth-modes button {
+  flex: 1;
+  border: 0;
+  border-radius: 11px;
+  padding: 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.gp-auth-modes button[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 4px #29293220; }
+.gp-auth-card input { background: #ffffffd1; color: #20202a; }
+.gp-auth-alternatives { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 16px; }
+.gp-auth-alternatives button { padding: 0; border: 0; background: transparent; color: inherit; text-decoration: underline; cursor: pointer; }
+.gp-auth-card button:focus-visible,.gp-auth-card input:focus-visible { outline: 2px solid #344d71; outline-offset: 2px; }
