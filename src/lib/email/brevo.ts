@@ -75,8 +75,7 @@ export async function sendOtpEmail({
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Brevo email failed: ${errorText}`);
+    throw new Error(`Brevo email failed (HTTP ${response.status}).`);
   }
 
   const body = (await response.json().catch(() => ({}))) as BrevoResponse;

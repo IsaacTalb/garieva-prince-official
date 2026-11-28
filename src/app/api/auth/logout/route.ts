@@ -1,17 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revokeSession } from "@/lib/auth/session";
+import { sessionCookieName } from "@/lib/auth/session-token";
 
 export async function POST(request: NextRequest) {
-  const tokenHash = request.cookies.get("auth_session_token")?.value;
-  if (tokenHash) await revokeSession(tokenHash);
+  const secure = process.env.NODE_ENV === "production";
+  const cookieName = sessionCookieName(secure);
+  const token = request.cookies.get(cookieName)?.value;
+  if (token) await revokeSession(token);
 
   const response = NextResponse.redirect(new URL("/account/sign-in", request.url), 303);
-  response.cookies.set("auth_session_token", "", {
+  response.cookies.set(cookieName, "", {
     httpOnly: true,
     maxAge: 0,
     path: "/",
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure,
   });
   return response;
 }

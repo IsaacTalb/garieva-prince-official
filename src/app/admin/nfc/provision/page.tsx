@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/auth/session";
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageIntro } from "@/components/shared/page-intro";
@@ -41,6 +42,7 @@ const workflowSteps = [
 export default async function NfcProvisioningPage({
   searchParams,
 }: ProvisioningPageProps) {
+  await requireAdminPage();
   const [query, items, readerConnection] = await Promise.all([
     searchParams,
     getNfcInventory(),

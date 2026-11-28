@@ -7,9 +7,9 @@
 
 ---
 
-## Current status: Phase 16 implemented locally
+## Current status: Phase 17 security changes implemented locally
 
-### Phases Implemented: **1-9, 11-16**
+### Phases Implemented: **1-9, 11-17**
 
 | Phase | Name | Status | Description |
 |-------|------|--------|-------------|
@@ -29,6 +29,7 @@
 | 14 | Delivery Challan | ✅ Implemented locally | Admin upload/replace/remove, private R2, authorized customer access, audit history |
 | 15 | Restock Notifications | ✅ Implemented locally | Guest/account subscriptions, zero-to-positive stock triggers, retryable email outbox, signed unsubscribe links |
 | 16 | Performance | Implemented locally | Streamed route content, client-side catalog search, and fewer database round trips |
+| 17 | Security hardening | Implemented locally | OTP and session hardening, browser request checks, NFC admin authorization, and claim issuance auditing |
 
 Phases 12–15 still require production D1 migrations `0008`–`0011` and
 an approved rollout. Phase 16 adds no migration.
@@ -106,6 +107,58 @@ production credentials, and the Worker cron were outside the Linux smoke test.
 
 ---
 
+## Phase 17 security review
+
+| Severity | Affected code | Exposure and action |
+| --- | --- | --- |
+| High | Former `src/app/api/auth/create-account/route.ts` | An unauthenticated caller could register an unclaimed email and get a session without mailbox verification. Removed the unused endpoint. The active signup flow consumes a valid OTP before creating or marking an account verified. Existing accounts created before this fix require an operator review if this route was exposed. |
+| High | `src/lib/auth/otp-challenge.ts`, `src/lib/auth/otp.ts`, and the sign-in and sign-up routes | Verification checked the code and attempt limit separately from updating the row, allowing concurrent requests to outrun the attempt limit or redeem the same valid code more than once. Comparing ISO timestamps as text also extended expiry. Verification now uses a single guarded write with SQLite date arithmetic. A shared per-address issuance cooldown limits repeatedly replacing challenges and triggering provider sends. |
+| High | `src/lib/auth/session.ts` and the verification/logout routes | A read-only leak of an active D1 session row could expose a value accepted directly as the cookie. The generator also had only 48 random bits. Cookies now carry a versioned 256-bit bearer, and D1 stores a separate digest. The production cookie is Secure, HttpOnly, SameSite=Lax, and host-only. Existing sessions require OTP sign-in again. |
+| Medium | `src/middleware.ts` and browser-facing API routes | SameSite cookies alone do not isolate sibling origins. An untrusted sibling origin could submit a browser form to cookie-authenticated handlers such as logout or a multipart upload. The API guard rejects mismatched browser origins for writes, including sibling origins, while handlers retain their own authorization checks. |
+| Medium | `src/app/admin/nfc/page.tsx` and `src/app/admin/nfc/provision/page.tsx` | An admin whose role changed could navigate through a previously loaded admin layout without a fresh page-level check before inventory was read. Both pages now verify the admin role before querying NFC data. |
+| Medium | `src/app/api/payments/approve/route.ts` | The legacy admin write path accepted pending orders without checking payment proof, but its query also used obsolete columns and a SQLite-only transaction. It did not work on current D1. The endpoint now rejects approval writes explicitly. Re-enabling storefront approval requires an agreed proof and settlement workflow. Resale approval is a separate route. |
+| Low | Former public OTP status handlers in sign-in/sign-up | An unauthenticated caller could observe challenge activity and attempt counts for another email address. The unused status handlers were removed. |
+| Low | `src/lib/email/brevo.ts` and `src/app/api/admin/ownership-claims/route.ts` | Raw email-provider error bodies could reach application logs, and claim issuance had no actor-attributed audit event. Provider failures now report status without the response body. Issuance and its audit record are written together without storing plaintext claim material in the audit. |
+
+The review traced order and challan reads to customer ownership or an admin
+check. Authorized document redirects are private and short-lived. The
+storefront has no active payment-proof submission or retrieval path in this
+checkout. Resale uses server-side listing price and fee calculation, checks
+current ownership and participant roles, and audits settlement and payout
+transitions. Transfer and claim operations use conditional D1 writes and audit
+records. React text rendering, URL scheme checks, email HTML escaping, and
+file-type checks were reviewed. The NFC verifier rejects stale counters in its
+verification path and stays unverified with the pending hardware adapter.
+
+### Remaining decisions and rollout checks
+
+- **Medium, provider controls.** Distinct recipient addresses can still generate
+  work across OTP issuance. Set aggregate Cloudflare and Brevo limits, review
+  alerting and provider quotas, and decide whether guest restock subscriptions
+  require address confirmation.
+- **Medium, claim recipient policy.** Claim codes are one-time bearer secrets.
+  Anyone who obtains an active code can redeem it from an authenticated
+  account. Decide whether redemption must match the order customer or permit
+  gifts before changing this behavior.
+- **Provider validation.** Verify private R2 bucket exposure, live Brevo
+  delivery, production auth and migrations, and physical NFC proof/key
+  handling. Review any preexisting account created through the removed path
+  before trusting historical verification or admin assignments.
+
+Local validation passed for `npm ci`, typecheck, all 48 tests, the Next.js
+production build, and the OpenNext build. Lint reported 15 warnings and zero
+errors. Seeded Next.js HTTP checks covered OTP expiry and replay, the retired
+account endpoint, digest rejection, logout, cross-origin writes, NFC admin
+authorization, challan denial, the disabled approval write, and claim
+issuance auditing. Linux Worker preview with disposable D1 data also accepted
+exactly one concurrent verification and rejected the foreign-origin request.
+Live email and R2 delivery were outside these local checks.
+
+Phase 17 does not require a schema migration. No production deployment, remote
+security test, or production migration was performed.
+
+---
+
 ## 📊 Repository Statistics
 
 ### D1 Repositories: **19 Total**
@@ -148,7 +201,7 @@ production credentials, and the Worker cron were outside the Linux smoke test.
 - Passwordless OTP authentication via Brevo email
 - Session tokens stored as opaque hashes in D1.sessions
 - HttpOnly cookies for secure session management
-- Rate limiting implemented
+- OTP per-address cooldown and guarded attempt limits are enforced in D1
 
 ---
 
@@ -237,13 +290,11 @@ After deploying, test these features:
 ### Public Features:
 - ✅ Homepage displays
 - ✅ Product catalog browsing
-- ✅ Cart functionality
-- ✅ Checkout flow with payment proof upload
+- Cart and checkout currently render informational or empty states. Store payment proof submission is pending.
 
 ### Admin Features (after admin user created):
-- Payment approval workflow
-- Order management
-- NFC tag provisioning
+- Resale payment approval and order management
+- NFC inventory and provisioning scaffold
 
 ---
 

@@ -1,6 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isCrossOriginWrite } from "@/lib/auth/request-origin";
 
 export async function middleware(request: NextRequest) {
+  // Next normalizes loopback URLs. The Host header retains the browser-facing host.
+  const host = request.headers.get("host");
+  const origin = host ? `${request.nextUrl.protocol}//${host}` : request.nextUrl.origin;
+  if (
+    request.nextUrl.pathname.startsWith("/api/") &&
+    isCrossOriginWrite(request.method, request.headers, origin)
+  ) {
+    return NextResponse.json({ error: "Cross-origin request denied." }, {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
   // Custom auth is configured (D1 + Brevo OTP) - no Auth0 middleware needed
   if (!process.env.AUTH_SESSION_SECRET || !process.env.AUTH_OTP_PEPPER) {
     if (request.nextUrl.pathname === "/auth" || request.nextUrl.pathname.startsWith("/auth/")) {

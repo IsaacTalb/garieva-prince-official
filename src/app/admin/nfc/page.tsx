@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/auth/session";
 import Link from "next/link";
 import { PageIntro } from "@/components/shared/page-intro";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -7,6 +8,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "NFC inventory" };
 
 export default async function AdminNfcPage() {
+  await requireAdminPage();
   const items = await getNfcInventory();
   return (
     <>

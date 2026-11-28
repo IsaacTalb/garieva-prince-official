@@ -11,7 +11,8 @@ export type GeneratedClaimCode = {
 
 export async function generateClaimCode(
   productItemId: string,
-  orderId?: string,
+  orderId: string,
+  actorUserId: string,
 ): Promise<GeneratedClaimCode> {
   const randomBytes = new Uint8Array(20);
   crypto.getRandomValues(randomBytes);
@@ -23,12 +24,13 @@ export async function generateClaimCode(
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   const db = getDatabase();
 
-  const rows = await db`
+  const [issued] = await db.batch([{
+    query: `
     INSERT INTO ownership_claim_codes
       (id, product_item_id, code_hash, status, expires_at)
-    SELECT ${id}, pi.id, ${codeHash}, 'active', ${expiresAt}
+    SELECT ?, pi.id, ?, 'active', ?
     FROM product_items pi
-    WHERE pi.id = ${productItemId}
+    WHERE pi.id = ?
       AND pi.status != 'retired'
       AND EXISTS (
         SELECT 1
@@ -43,7 +45,7 @@ export async function generateClaimCode(
         JOIN orders o ON o.id = oi.order_id
         JOIN payments p ON p.order_id = o.id AND p.status = 'approved'
         WHERE oi.product_item_id = pi.id
-          AND (${orderId ?? null} IS NULL OR o.id = ${orderId ?? null})
+          AND o.id = ?
           AND o.status IN ('paid', 'processing', 'shipped', 'delivered')
           AND o.payment_status = 'approved'
       )
@@ -57,10 +59,18 @@ export async function generateClaimCode(
           AND active.status = 'active'
           AND datetime(active.expires_at) > datetime('now')
       )
-    RETURNING id
-  `;
+    `,
+    params: [id, codeHash, expiresAt, productItemId, orderId],
+  }, {
+    query: `
+      INSERT INTO audit_logs (id, actor_user_id, entity_type, entity_id, action, after_json)
+      SELECT ?, ?, 'product_item', product_item_id, 'ownership_claim_code_issued', ?
+      FROM ownership_claim_codes WHERE id = ?
+    `,
+    params: [crypto.randomUUID(), actorUserId, JSON.stringify({ orderId }), id],
+  }]);
 
-  if (rows.length !== 1) {
+  if (issued !== 1) {
     throw new Error(
       "A claim code can only be issued for an unclaimed NFC-linked item from an approved order.",
     );
