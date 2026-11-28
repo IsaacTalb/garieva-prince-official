@@ -10,6 +10,7 @@ import {
   createResaleSale,
   finalizeResaleListingPhoto,
   getActiveResaleListings,
+  getUserResaleActivity,
   getUserResaleSales,
   markResalePayoutPaid,
   publishResaleListing,
@@ -308,6 +309,17 @@ test("unpaid reservations expire and make their listing available again", async 
       }),
       true,
     );
+    const batch = database.batch;
+    let expiryBatches = 0;
+    database.batch = (statements) => {
+      expiryBatches++;
+      return batch(statements);
+    };
+    const activity = await getUserResaleActivity(database, "seller");
+    assert.equal(expiryBatches, 1);
+    assert.equal(activity.listings[0].id, listingId);
+    assert.equal(activity.listings[0].status, "active");
+    assert.equal(activity.sales[0].status, "expired");
     assert.equal(
       await submitResalePaymentReference(database, {
         saleId: "sale-expired",

@@ -60,20 +60,16 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
   | null
 > {
   const db = getDatabase();
-  const [row] = await db`
-    SELECT id, name, slug, COALESCE(description, '') AS description, stock
-    FROM products
-    WHERE is_active = 1 AND slug = ${slug}
-    LIMIT 1
+  const rows = await db`
+    SELECT p.id, p.name, p.slug, COALESCE(p.description, '') AS description,
+           p.stock, v.id AS variant_id, v.size, v.color_name, v.stock AS variant_stock
+    FROM products p
+    LEFT JOIN product_variants v ON v.product_id = p.id
+    WHERE p.is_active = 1 AND p.slug = ${slug}
+    ORDER BY v.created_at, v.id
   `;
+  const [row] = rows;
   if (!row) return null;
-
-  const variants = await db`
-    SELECT id, size, color_name, stock
-    FROM product_variants
-    WHERE product_id = ${row.id}
-    ORDER BY created_at, id
-  `;
 
   return {
     ...publicProductSchema.parse({
@@ -82,11 +78,13 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
       image_alt: null,
     }),
     stock: Number(row.stock),
-    variants: variants.map((variant) => ({
-      id: String(variant.id),
-      size: variant.size == null ? null : String(variant.size),
-      colorName: variant.color_name == null ? null : String(variant.color_name),
-      stock: Number(variant.stock),
-    })),
+    variants: rows
+      .filter((variant) => variant.variant_id != null)
+      .map((variant) => ({
+        id: String(variant.variant_id),
+        size: variant.size == null ? null : String(variant.size),
+        colorName: variant.color_name == null ? null : String(variant.color_name),
+        stock: Number(variant.variant_stock),
+      })),
   };
 }

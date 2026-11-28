@@ -12,8 +12,7 @@ import { requirePageUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
 import {
   getEligibleResaleItems,
-  getUserResaleListings,
-  getUserResaleSales,
+  getUserResaleActivity,
 } from "@/lib/resale/marketplace";
 
 export const dynamic = "force-dynamic";
@@ -26,10 +25,9 @@ function formatMmk(amount: number) {
 export default async function AccountResalePage() {
   const user = await requirePageUser();
   const database = getDatabase();
-  const [items, listings, sales] = await Promise.all([
+  const [items, { listings, sales }] = await Promise.all([
     getEligibleResaleItems(database, user.id, process.env.R2_PUBLIC_BASE_URL),
-    getUserResaleListings(database, user.id, process.env.R2_PUBLIC_BASE_URL),
-    getUserResaleSales(database, user.id),
+    getUserResaleActivity(database, user.id, process.env.R2_PUBLIC_BASE_URL),
   ]);
   const purchases = sales.filter((sale) => sale.buyerUserId === user.id);
   const salesByUser = sales.filter((sale) => sale.sellerUserId === user.id);

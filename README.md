@@ -5,8 +5,10 @@ and digital ownership platform.
 
 ## Current status
 
-The storefront/UI foundation from PR #3 is preserved and remains the working base.
-PR #4 adds the next architecture layer without discarding that tested UI.
+The existing storefront runs on Next.js with custom D1-backed authentication.
+Phase 15 adds restock subscriptions and scheduled delivery. Phase 16 improves
+navigation and render paths in the existing UI. See the
+[production summary](docs/PRODUCTION_SUMMARY.md) for local validation and rollout status.
 
 ### Target production architecture
 - Next.js 16 + React 19 + TypeScript
@@ -16,14 +18,6 @@ PR #4 adds the next architecture layer without discarding that tested UI.
 - Brevo for transactional email
 - Custom passwordless email verification and opaque session cookies
 - NXP NTAG 424 DNA for physical-garment authenticity and digital identity
-
-### Transitional note
-PR #3 introduced Auth0 + PostgreSQL infrastructure. Those modules remain temporarily
-so the already-merged application continues to build while the Cloudflare D1/custom
-authentication runtime is implemented. They are not the final GP architecture.
-
-Do not add new features that depend on Auth0 or PostgreSQL. New backend work should
-target the Cloudflare/Brevo direction.
 
 ## Development
 

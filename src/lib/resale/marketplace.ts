@@ -295,12 +295,32 @@ export async function getEligibleResaleItems(
   }));
 }
 
-export async function getUserResaleListings(
+export async function getUserResaleActivity(
+  database: MarketplaceDatabase,
+  userId: string,
+  publicBaseUrl?: string,
+) {
+  await expireUnpaidResaleReservations(database);
+  const [listings, sales] = await Promise.all([
+    readUserResaleListings(database, userId, publicBaseUrl),
+    readUserResaleSales(database, userId),
+  ]);
+  return { listings, sales };
+}
+
+export async function getUserResaleSales(
+  database: MarketplaceDatabase,
+  userId: string,
+): Promise<ResaleSale[]> {
+  await expireUnpaidResaleReservations(database);
+  return readUserResaleSales(database, userId);
+}
+
+async function readUserResaleListings(
   database: MarketplaceDatabase,
   userId: string,
   publicBaseUrl?: string,
 ): Promise<ResaleListing[]> {
-  await expireUnpaidResaleReservations(database);
   const rows = await database`
     SELECT listing.id, listing.product_item_id, listing.seller_user_id,
            listing.price, listing.condition, listing.description,
@@ -316,11 +336,10 @@ export async function getUserResaleListings(
   return rows.map((row) => parseListing(row, publicBaseUrl));
 }
 
-export async function getUserResaleSales(
+async function readUserResaleSales(
   database: MarketplaceDatabase,
   userId: string,
 ): Promise<ResaleSale[]> {
-  await expireUnpaidResaleReservations(database);
   const rows = await database`
     SELECT sale.id, sale.order_number, sale.listing_id, sale.seller_user_id,
            sale.buyer_user_id, sale.amount, sale.platform_fee, sale.seller_amount,
