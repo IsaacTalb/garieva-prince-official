@@ -3,13 +3,13 @@
 **Project**: Garieva Prince Official  
 **GitHub**: https://github.com/IsaacTalb/garieva-prince-official  
 **Repository Owner**: Isaac Talb (<thaungahlaybaw@gmail.com>)  
-**Last Updated**: 2026-11-28
+**Last Updated**: 2026-11-29
 
 ---
 
-## Current Status: Phase 15 Implemented Locally; Production Migrations Pending
+## Current status: Phase 16 implemented locally
 
-### Phases Implemented: **1-9, 11-15**
+### Phases Implemented: **1-9, 11-16**
 
 | Phase | Name | Status | Description |
 |-------|------|--------|-------------|
@@ -28,12 +28,10 @@
 | 13 | Resale Marketplace | ✅ Implemented locally | Listings/photos, manual payment verification, delivery transfer, 5% fee, payout tracking |
 | 14 | Delivery Challan | ✅ Implemented locally | Admin upload/replace/remove, private R2, authorized customer access, audit history |
 | 15 | Restock Notifications | ✅ Implemented locally | Guest/account subscriptions, zero-to-positive stock triggers, retryable email outbox, signed unsubscribe links |
+| 16 | Performance | Implemented locally | Streamed route content, client-side catalog search, and fewer database round trips |
 
-**Current Phase**: Phase 15 implementation is complete locally. Apply migrations
-`0008_ownership_transfers.sql`, `0009_resale_marketplace.sql`, and
-`0010_delivery_challan.sql`, and `0011_restock_notifications.sql` to production
-D1 before enabling their respective workflows. Do not apply production
-migrations or deploy without an approved rollout.
+Phases 12–15 still require production D1 migrations `0008`–`0011` and
+an approved rollout. Phase 16 adds no migration.
 
 Phase 9 does not implement NTAG 424 DNA cryptography. Tag verification remains
 `UNVERIFIED` until the physical-tag verifier and managed key infrastructure are
@@ -48,7 +46,7 @@ against production data during validation.
 
 The user-reported domain checks passed for Cloudflare hosting, OpenNext
 response, root-domain redirect, and the `garieva-prince-prod` D1 binding.
-Account creation previously returned “Failed to send verification code”; OTP
+Account creation previously returned “Failed to send verification code.” OTP
 delivery has not been independently re-tested since that report. These checks
 do not validate Phase 15, and no Phase 15 production migration or deployment
 has been performed.
@@ -67,11 +65,44 @@ require the Worker cron trigger, Brevo sender configuration, and migration
 `0011_restock_notifications.sql`; the migration and scheduled dispatcher are
 covered by local tests only.
 
-OpenNext builds successfully on this Windows workstation, but Wrangler preview
-returns `ChunkLoadError` at runtime with the installed OpenNext 1.19.0 and
-Next.js 16.2.10. WSL is not installed here, so Worker runtime validation must
-use Linux/WSL or a mutually supported Next.js/OpenNext version pair. No
-production migration or deployment was performed.
+Phase 15 validation on Windows reported a successful OpenNext build and
+production-config dry run. Windows Wrangler preview returned `ChunkLoadError`
+with OpenNext 1.19.0 and Next.js 16.2.10.
+
+## Phase 16 performance audit
+
+| Routes | Findings and changes |
+| --- | --- |
+| Homepage and catalog | The catalog query blocked the hero and search UI. The page shells now render independently of the product list, which has a scoped loading state. Catalog search uses a progressively enhanced GET form and retains the document during client navigation. |
+| Product detail | One indexed product/variant lookup replaces two sequential reads. Stock stays fresh, and session lookup runs only when a restock subscription is possible. The in-stock, variant-free availability message has no client form to hydrate. The lead image, when present, loads eagerly. |
+| Collections, drops, archive, cart, checkout, and ownership overview | The production build prerenders these routes. In this checkout they render informational or empty states without a database fetch or client data waterfall. The audit did not exercise a populated cart or payment flow. |
+| Account, wardrobe, orders, and admin | An active session lookup replaces the separate validation and session-ID reads. Duplicate admin layout and page role checks share a request-scoped result, retaining the checks at both boundaries. Wardrobe and order history can stream after authorization. |
+| Passport and ownership claim | The passport uses a separate history lookup after resolving the piece. Ownership privacy controls are evaluated at read time. Private claim routes retain their authorization and redirect behavior. |
+| Public and account resale | The public marketplace policy can render while listings load. Account resale performs the expiry batch once, then reads listings and sales in parallel. Listing reads still reflect reservation expiry. |
+
+Phase 16 adds no shared response cache. Public R2 media already uses immutable
+caching, and private media keeps its existing access controls. Catalog image
+reads on this branch return placeholders, and resale images still use direct R2
+URLs. Responsive image sizing was not measured with production media. Initial
+script references on the sampled homepage and product-detail HTML were
+unchanged at about 192 KiB gzip. The local measurements do not establish
+production Core Web Vitals.
+
+Local validation: `npm ci`, typecheck, all 45 tests, the Next.js production
+build, the OpenNext build, and the Wrangler production-config dry run passed.
+Lint reported 15 warnings and zero errors. A seeded SQLite HTTP smoke test
+covered public routes, ordered product variants, guest and signed-in restock
+views, account redirects and private response headers, and admin rejection of
+missing, non-admin, expired, and revoked sessions. Chromium verified catalog
+search, product navigation, and restock option switching.
+
+Linux Wrangler preview passed HTTP smoke checks for the homepage, catalog,
+product detail (including an unknown slug), resale, and health against seeded
+local D1. The first attempt loaded SQLite settings from `.env.local` and failed
+to instantiate SQL.js WASM. The successful retry built without that local file,
+then ran Wrangler with `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` and a
+disposable local D1 database. The original file was restored. Windows preview,
+production credentials, and the Worker cron were outside the Linux smoke test.
 
 ---
 
@@ -141,167 +172,14 @@ production migration or deployment was performed.
 
 ---
 
-## 📦 Deployment Options
+## Cloudflare Worker configuration
 
-### 1. Cloudflare Workers (Recommended) ⭐⭐⭐
-
-**Pros**: Native D1 and R2 support, edge computing  
-**Best for**: Production deployment with full feature set
-
-**Setup Steps**:
-```bash
-# 1. Create resources in Cloudflare Dashboard:
-#    - D1 database (garieva-prince-prod)
-#    - R2 buckets (public/private)
-
-# 2. Configure .env.production:
-DATABASE_URL=cloudflare:D1:YOUR_DATABASE_ID
-AUTH_SESSION_SECRET=<32-char-random>
-AUTH_OTP_PEPPER=<16-char-random>
-BREVO_API_KEY=<your-brevo-api-key>
-BREVO_SENDER_EMAIL=noreply@garieva-prince.com
-
-# 3. Test and deploy:
-npm run preview
-npm run deploy
-```
-
-### 2. Vercel (Easiest for Next.js) ⭐⭐
-
-**Pros**: Automatic deployments, built-in analytics  
-**Best for**: Quick deployment with external database
-
-**Setup Steps**:
-```bash
-# 1. Install Vercel CLI:
-npm install -g vercel
-
-# 2. Deploy:
-vercel login
-vercel --prod
-
-# 3. Add env vars in Vercel Dashboard:
-#    DATABASE_URL, AUTH_SESSION_SECRET, BREVO_API_KEY, etc.
-```
-
-### 3. Railway (Full-stack with Database) ⭐⭐
-
-**Pros**: PostgreSQL included, automatic builds  
-**Best for**: All-in-one deployment without external services
-
-**Setup Steps**:
-```bash
-# 1. Create project in Railway Dashboard
-# 2. Add PostgreSQL database service
-# 3. Deploy automatically on git push
-```
-
-### 4. Render (Free VPS Alternative) ⭐
-
-**Pros**: Free tier available, full control  
-**Best for**: Budget-conscious deployment
-
-**Setup Steps**:
-```bash
-# 1. Create web service in Render Dashboard
-# 2. Connect GitHub repository
-# 3. Add PostgreSQL database and environment variables
-```
-
----
-
-## 🎯 Quick Deploy: Cloudflare Workers (Recommended)
-
-### Step 1: Create Cloudflare Resources
-
-1. **D1 Database**: https://dash.cloudflare.com/ → Workers & AI → D1 → Create
-   - Name: `garieva-prince-prod`
-   - Note the Database ID
-
-2. **R2 Buckets**: https://dash.cloudflare.com/ → Workers & AI → R2 → Create
-   - Public: `garieva-prince-media-public`
-   - Private: `garieva-prince-media-private`
-   - Get Account ID from Overview page
-   - Generate Access Key & Secret from Settings
-
-### Step 2: Configure Environment
-
-Create `.env.production`:
-
-```bash
-# =============================================================================
-# GARIEVA PRINCE — PRODUCTION ENVIRONMENT (Cloudflare)
-# =============================================================================
-
-# App Configuration
-APP_BASE_URL=https://yourdomain.com
-
-# Database - Cloudflare D1 Binding
-DATABASE_URL=cloudflare:D1:YOUR_DATABASE_ID  # Get from Cloudflare Dashboard
-
-CLOUDFLARE_D1_DATABASE_NAME=garieva-prince-prod
-
-# Session Secrets (Generate with openssl)
-AUTH_SESSION_SECRET=$(openssl rand -hex 32)
-AUTH_OTP_PEPPER=$(openssl rand -hex 16)
-
-# Brevo Email Service (REQUIRED for OTP)
-BREVO_API_KEY=your-brevo-api-key-here
-BREVO_SENDER_EMAIL=noreply@garieva-prince.com
-BREVO_SENDER_NAME=Garieva Prince
-
-# R2 Media Storage
-R2_ACCOUNT_ID=your-cloudflare-account-id
-R2_ACCESS_KEY_ID=your-r2-access-key
-R2_SECRET_ACCESS_KEY=your-r2-secret-key
-R2_PUBLIC_BUCKET_NAME=garieva-prince-media-public
-R2_PRIVATE_BUCKET_NAME=garieva-prince-media-private
-R2_PUBLIC_BASE_URL=https://garieva-prince-media-public.r2.cloudflarestorage.com
-
-# Admin User ID (optional - auto-generated for dev)
-ADMIN_USER_ID=  # Set to super_admin user ID after database setup
-```
-
-### Step 3: Install Dependencies and Deploy
-
-```bash
-# Install dependencies once
-npm install --legacy-peer-deps
-
-# Build locally to verify
-npm run build
-
-# Deploy to Cloudflare Workers
-npx wrangler deploy garieva-prince --env production
-
-# Set secrets (recommended for production)
-npx wrangler secrets put AUTH_SESSION_SECRET "your-secret" --env production
-npx wrangler secrets put DATABASE_URL "cloudflare:D1:your-db-id" --env production
-```
-
-### Step 4: Apply Database Migrations
-
-**Via Cloudflare SQL Runner**: https://dash.cloudflare.com/ → Workers & AI → D1 → SQL
-
-Run migrations in order (copy each migration file content):
-- `0001_core.sql`
-- `0002_categories.sql`
-- `0003_cart_items.sql`
-- `0004_coupons.sql`
-- `0005_ownership_claim_codes.sql`
-- `0006_payment_approvals.sql`
-
-### Step 5: Verify Deployment
-
-```bash
-# Health check
-curl https://your-domain.com/api/health
-# Expected: {"status":"ok"}
-
-# Product catalog
-curl https://your-domain.com/products
-# Expected: Array of products or storefront redirect
-```
+The custom `worker.ts` forwards HTTP requests to the generated OpenNext
+handler and runs restock notification dispatch from the Wrangler cron trigger.
+`wrangler.toml` defines the development and production D1 bindings. See
+[Cloudflare setup](CLOUDFLARE.md) and the [deployment checklist](DEPLOYMENT_CHECKLIST.md)
+for configuration and rollout details. Local SQLite settings belong in the local
+Next.js workflow. Use Cloudflare bindings and Worker secrets for the deployment.
 
 ---
 
@@ -337,7 +215,7 @@ BREVO_SENDER_EMAIL=noreply@garieva-prince.com  # Must be verified!
 - [x] ✅ Never commit `.env.production` to Git (add to .gitignore)
 - [ ] Use platform secrets instead of file-based secrets
 - [x] ✅ Generate strong random values for AUTH_SESSION_SECRET (32+ chars)
-- [x] ✅ Generate strong random value for AUTH_OTP_PEPPER (16+ chars)
+- [x] ✅ Generate a strong random value for AUTH_OTP_PEPPER (32+ characters)
 - [ ] Enable HTTPS on all routes (automatic on most platforms)
 - [ ] Set up database backups
 - [ ] Configure rate limiting in platform settings
@@ -369,115 +247,14 @@ After deploying, test these features:
 
 ---
 
-## 🔄 Rollback Plan
+## Rollout references
 
-If deployment fails or issues occur:
+- [Cloudflare setup and configuration](CLOUDFLARE.md)
+- [Deployment checklist](DEPLOYMENT_CHECKLIST.md)
+- [Cloudflare Worker rollbacks](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)
 
-### Cloudflare Workers:
-```bash
-# Redeploy previous version
-npx wrangler deploy --prev-branch=latest
-```
+## Rollout status
 
-### Vercel:
-1. Visit project in Vercel Dashboard
-2. Go to **Deployments** tab
-3. Select previous deployment → **Promote to production**
-
-### Railway/Render:
-1. Go to **Deployment History**
-2. Select previous deployment
-3. Click **Promote to production**
-
----
-
-## 📞 Support Resources
-
-| Resource | URL | Purpose |
-|----------|-----|---------|
-| **Full Deployment Guide** | `docs/PRODUCTION_DEPLOYMENT.md` | Complete platform-specific instructions |
-| **Deployment Checklist** | `docs/DEPLOYMENT_CHECKLIST.md` | Step-by-step pre-deployment checklist |
-| **Cloudflare Docs** | https://developers.cloudflare.com/workers/ | Workers and D1 documentation |
-| **Vercel Docs** | https://vercel.com/docs | Vercel platform docs |
-| **Railway Docs** | https://docs.railway.app/ | Railway platform docs |
-| **Render Docs** | https://render.com/docs | Render platform docs |
-| **Brevo API Docs** | https://help.brevo.com/ | Email service documentation |
-
----
-
-## 📊 Repository Information
-
-### Git Configuration (Fixed):
-```bash
-git config --global user.email "thaungahlaybaw@gmail.com"
-git config --global user.name "Isaac Talb"
-git config --global init.defaultBranch main
-```
-
-### Recent Commits:
-```bash
-fa44d6e docs: add comprehensive production deployment guides and checklists
-44d6d1b feat: complete Phase 7 - payment approval and claim codes
-ad32353 docs: update Cloudflare deployment guide
-7ced6e0 chore: reconcile GP rebuild foundation
-... (previous commits)
-```
-
-### GitHub Repository:
-https://github.com/IsaacTalb/garieva-prince-official
-
-**Repository Owner**: Isaac Talb  
-**Email**: thaungahlaybaw@gmail.com  
-
----
-
-## 🎯 Summary
-
-### What's Ready for Production:
-- ✅ 19 D1 repositories fully implemented
-- ✅ Custom authentication with Brevo OTP
-- ✅ Complete commerce features (catalog, cart, coupons)
-- ✅ Manual payment approval workflow
-- ✅ Claim code generation and email delivery
-- ⚠️ Phase 12 and 13 migrations have not been applied to production D1
-- ✅ Build errors resolved
-- ✅ Production deployment documentation
-
-### What You Need Before Deploying:
-1. ⚠️ **Brevo API key** (required for OTP emails)
-2. ⚠️ **Cloudflare D1 migration state verified** (apply migrations 0008 and 0009 before enabling Phases 12 and 13)
-3. ⚠️ **Cloudflare Workers deployment** configured with production runtime variables/secrets
-
----
-
-## 🚀 Recommended Next Steps
-
-### Option 1: Deploy to Production NOW
-```bash
-# Choose one deployment platform and deploy:
-# - Cloudflare Workers (recommended for D1/R2 native support)
-# - Vercel (easiest for Next.js)
-# - Railway (full-stack with database)
-# - Render (VPS alternative)
-
-# Then test locally at your deployed URL!
-```
-
-### Option 2: Complete Phase 8 First
-- Implement Account / Wardrobe / Profile features
-- Then deploy to production when ready
-
-### Option 3: Create Demo/Staging Environment
-- Deploy to staging subdomain first
-- Test all features
-- Then deploy to production domain
-
----
-
-**Current Status**: Phases 1-9 and 11-15 implemented locally; Phase 10 hardware integration and production migrations/rollout remain pending
-**Git Author**: Isaac Talb (<thaungahlaybaw@gmail.com>)  
-**Deployment Target**: Cloudflare Workers / Vercel / Railway / Render  
-
----
-
-Ready to deploy? Choose your platform and follow the setup guide! 🚀
+Cloudflare Workers with D1 and R2 is the production target. Production
+migrations, deployment, end-to-end Brevo delivery, and physical NFC hardware
+validation remain pending. The Phase 16 local checks did not change production.

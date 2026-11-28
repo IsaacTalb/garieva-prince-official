@@ -24,15 +24,15 @@ export class AccessError extends Error {
  * 4. Send hashed token to client via HttpOnly cookie
  * 5. On each request, validate cookie against D1
  */
-export const getCurrentUser = cache(async () => {
+const getSessionUser = cache(async () => {
   const token = await getCookie();
   if (!token) return null;
-  if (!(await validateSessionToken(token))) return null;
-
   const db = getDatabase();
   const [session] = await db`
     SELECT user_id FROM sessions
-    WHERE token_hash = ${token} AND revoked_at IS NULL
+    WHERE token_hash = ${token}
+      AND revoked_at IS NULL
+      AND julianday(expires_at) > julianday('now')
     LIMIT 1
   `;
   if (!session) return null;
@@ -42,8 +42,13 @@ export const getCurrentUser = cache(async () => {
     await revokeSession(token);
     return null;
   }
-  return { ...user, admin: false };
+  return user;
 });
+
+export async function getCurrentUser() {
+  const user = await getSessionUser();
+  return user ? { ...user, admin: false } : null;
+}
 
 /**
  * Require authentication - redirect to login if not authenticated
@@ -86,31 +91,16 @@ type SessionData = {
 /**
  * Get current session (internal - for admin checks)
  */
-async function getCurrentSession(): Promise<SessionData | null> {
-  const token = await getCookie();
-  if (!token) return null;
-  if (!(await validateSessionToken(token))) return null;
-
-  const db = getDatabase();
-  const [session] = await db`
-    SELECT user_id FROM sessions
-    WHERE token_hash = ${token} AND revoked_at IS NULL
-    LIMIT 1
-  `;
-  if (!session) return null;
-
-  const user = await getUserById(String(session.user_id));
-  if (!user) {
-    await revokeSession(token);
-    return null;
-  }
+const getCurrentSession = cache(async (): Promise<SessionData | null> => {
+  const user = await getSessionUser();
+  if (!user) return null;
   return {
     id: user.id,
     email: user.email ?? "",
     display_name: user.display_name ?? undefined,
     admin: await hasAdminRole(user.id),
   };
-}
+});
 
 /**
  * Generate a secure random session token (opaque, not user ID)

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -13,13 +14,6 @@ function formatMmk(amount: number) {
 }
 
 export default async function ResalePage() {
-  const listings = isDatabaseConfigured()
-    ? await getActiveResaleListings(
-        getDatabase(),
-        process.env.R2_PUBLIC_BASE_URL,
-      )
-    : [];
-
   return (
     <>
       <PageIntro eyebrow="The GP wardrobe, continued" title="Resale">
@@ -35,51 +29,64 @@ export default async function ResalePage() {
             separately; ownership transfers after the buyer confirms delivery.
           </p>
         </div>
-        {listings.length === 0 ? (
-          <div className="content-card">
-            <EmptyState
-              title="No pieces listed right now."
-              description="Check back soon, or sign in to list a piece from your wardrobe."
-            />
-          </div>
-        ) : (
-          <div className="resale-grid">
-            {listings.map((listing) => (
-              <article className="content-card resale-card" key={listing.id}>
-                {listing.photos[0] ? (
-                  <Image
-                    alt={`${listing.productName} resale photo`}
-                    className="resale-card-image"
-                    height={640}
-                    src={listing.photos[0]}
-                    unoptimized
-                    width={480}
-                  />
-                ) : (
-                  <div className="resale-card-image resale-image-empty">
-                    Photo unavailable
-                  </div>
-                )}
-                <div className="resale-card-copy">
-                  <p className="eyebrow">Verified GP piece · {listing.serialNumber}</p>
-                  <h2>{listing.productName}</h2>
-                  <p className="resale-price">{formatMmk(listing.price)}</p>
-                  <p>
-                    Condition: {listing.condition.replaceAll("_", " ")}
-                  </p>
-                  <p>{listing.description}</p>
-                  <Link
-                    className="primary-link"
-                    href={`/resale/${encodeURIComponent(listing.id)}/checkout`}
-                  >
-                    Reserve this piece
-                  </Link>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
+        <Suspense fallback={<div className="content-card" role="status">Loading listings…</div>}>
+          <ResaleListings />
+        </Suspense>
       </section>
     </>
+  );
+}
+
+async function ResaleListings() {
+  const listings = isDatabaseConfigured()
+    ? await getActiveResaleListings(
+        getDatabase(),
+        process.env.R2_PUBLIC_BASE_URL,
+      )
+    : [];
+
+  return listings.length === 0 ? (
+    <div className="content-card">
+      <EmptyState
+        title="No pieces listed right now."
+        description="Check back soon, or sign in to list a piece from your wardrobe."
+      />
+    </div>
+  ) : (
+    <div className="resale-grid">
+      {listings.map((listing) => (
+        <article className="content-card resale-card" key={listing.id}>
+          {listing.photos[0] ? (
+            <Image
+              alt={`${listing.productName} resale photo`}
+              className="resale-card-image"
+              height={640}
+              src={listing.photos[0]}
+              unoptimized
+              width={480}
+            />
+          ) : (
+            <div className="resale-card-image resale-image-empty">
+              Photo unavailable
+            </div>
+          )}
+          <div className="resale-card-copy">
+            <p className="eyebrow">Verified GP piece · {listing.serialNumber}</p>
+            <h2>{listing.productName}</h2>
+            <p className="resale-price">{formatMmk(listing.price)}</p>
+            <p>
+              Condition: {listing.condition.replaceAll("_", " ")}
+            </p>
+            <p>{listing.description}</p>
+            <Link
+              className="primary-link"
+              href={`/resale/${encodeURIComponent(listing.id)}/checkout`}
+            >
+              Reserve this piece
+            </Link>
+          </div>
+        </article>
+      ))}
+    </div>
   );
 }
