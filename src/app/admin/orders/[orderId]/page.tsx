@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DeliveryChallanAdmin } from "@/components/orders/delivery-challan-admin";
 import { PageIntro } from "@/components/shared/page-intro";
-import { AccessError, requireAdmin } from "@/lib/auth/session";
+import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
 import { getAdminOrder } from "@/lib/orders/delivery-challan";
@@ -16,12 +16,7 @@ export default async function AdminOrderDetailPage({
   params: Promise<{ orderId: string }>;
 }) {
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
-  try {
-    await requireAdmin();
-  } catch (error) {
-    if (error instanceof AccessError) notFound();
-    throw error;
-  }
+  await requireAdminPage();
 
   const { orderId } = await params;
   const order = await getAdminOrder(getDatabase(), orderId);

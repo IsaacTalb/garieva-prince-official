@@ -1,23 +1,17 @@
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageIntro } from "@/components/shared/page-intro";
-import { AccessError, requireAdmin } from "@/lib/auth/session";
+import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
 import { getAdminOrders } from "@/lib/orders/delivery-challan";
-import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Orders" };
 
 export default async function AdminOrdersPage() {
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
-  try {
-    await requireAdmin();
-  } catch (error) {
-    if (error instanceof AccessError) notFound();
-    throw error;
-  }
+  await requireAdminPage();
 
   const orders = await getAdminOrders(getDatabase());
 
