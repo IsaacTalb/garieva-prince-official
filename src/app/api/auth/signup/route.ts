@@ -3,7 +3,10 @@ import { z } from "zod";
 import { RESEND_COOLDOWN_SECONDS } from "@/lib/auth/otp-challenge";
 import { OtpCooldownError, sendSignUpOtp } from "@/lib/auth/otp";
 
-const emailInput = z.object({ email: z.string().trim().toLowerCase().max(255).pipe(z.email()) });
+import { isPasswordStorageReady } from "@/lib/auth/password-accounts";
+import { PASSWORD_SETUP_REQUIRED, passwordSetupMessage } from "@/lib/auth/password-policy";
+
+const emailInput = z.object({ email: z.string().trim().toLowerCase().max(255).pipe(z.email()), method: z.literal("password").optional() });
 
 export async function POST(request: NextRequest) {
   const parsed = emailInput.safeParse(await request.json().catch(() => null));
@@ -15,6 +18,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (parsed.data.method === "password" && !(await isPasswordStorageReady())) {
+      return NextResponse.json({ error: passwordSetupMessage, code: PASSWORD_SETUP_REQUIRED }, {
+        status: 503, headers: { "Cache-Control": "no-store" },
+      });
+    }
     await sendSignUpOtp(parsed.data);
     return NextResponse.json({
       success: true,

@@ -59,6 +59,24 @@ npx --no-install wrangler d1 export DB --env production --remote \
 
 Back up R2 separately with protected copies and inventory checks for both buckets. Rehearse D1 and R2 recovery in non-production, including object-key references, access policies, and reconciliation of writes made after the recovery point.
 
+### Account and admin recovery
+
+If password sign-in, signup, or recovery reports that password access is
+unavailable, verify `0012_account_passwords.sql` in the production migration
+ledger and confirm that the production Worker's `DB` binding points to that
+database. Also verify `0013_product_media.sql` for Account Resale. An upgraded
+Worker can still use email-code access when password storage is missing.
+Email-code access requires working Brevo delivery. A password signup or reset
+request detects missing password storage before sending or consuming a code.
+
+Sign in on the canonical hostname with the intended administrator's verified
+account. The session cookie is host-only. Check that this account's `users.id`
+has the intended role in `admins.user_id` on the same D1 database. A signed-in
+non-admin receives a 404 on protected admin pages. If the role is absent, have
+an authorized operator verify the identity and approve the role assignment.
+A signed-out visitor to an admin page is redirected to sign in and returns to
+the dashboard after authentication.
+
 ## R2, Brevo, and domain
 
 - **R2**. Keep the private bucket's public access and custom domains disabled. Restrict its S3 credentials to the required buckets and operations. Public resale images use the configured public HTTPS origin. Delivery challans use short-lived signed redirects after order-owner or admin authorization. During an approved smoke test, verify access with the owner, another customer, and a signed-out browser.

@@ -59,7 +59,8 @@ export async function requireAdmin() {
   const session = await getCurrentSession();
   
   // Check for admin role in D1
-  if (!session?.admin) throw new AccessError(403);
+  if (!session) throw new AccessError(401);
+  if (!session.admin) throw new AccessError(403);
   
   return session;
 }
@@ -69,7 +70,10 @@ export async function requireAdminPage() {
   try {
     return await requireAdmin();
   } catch (error) {
-    if (error instanceof AccessError) notFound();
+    if (error instanceof AccessError) {
+      if (error.status === 401) redirect("/account/sign-in?next=admin");
+      notFound();
+    }
     throw error;
   }
 }

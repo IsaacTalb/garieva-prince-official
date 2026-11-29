@@ -4,6 +4,15 @@ import { getDatabase } from "@/lib/db/d1/client";
 const ATTEMPT_LIMIT = 10;
 const WINDOW_SECONDS = 15 * 60;
 
+/** Check before issuing or consuming a code for password enrollment. */
+export async function isPasswordStorageReady(): Promise<boolean> {
+  const db = getDatabase();
+  const [table] = await db`
+    SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_passwords'
+  `;
+  return Boolean(table);
+}
+
 export async function reservePasswordAttempt(email: string) {
   const db = getDatabase();
   const [record] = await db`

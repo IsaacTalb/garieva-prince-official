@@ -1,11 +1,10 @@
 import { ResaleAdminActions } from "@/components/resale/resale-controls";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageIntro } from "@/components/shared/page-intro";
-import { AccessError, requireAdmin } from "@/lib/auth/session";
+import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
 import { getResaleAdminSales } from "@/lib/resale/marketplace";
-import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Resale operations" };
@@ -16,12 +15,7 @@ function formatMmk(amount: number) {
 
 export default async function AdminResalePage() {
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
-  try {
-    await requireAdmin();
-  } catch (error) {
-    if (error instanceof AccessError) notFound();
-    throw error;
-  }
+  await requireAdminPage();
 
   const sales = await getResaleAdminSales(getDatabase());
 

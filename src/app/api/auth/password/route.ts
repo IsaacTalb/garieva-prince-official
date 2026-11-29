@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { verifyOtp } from "@/lib/auth/otp";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
-import { registerPasswordAccount, reservePasswordAttempt, resetAccountPassword } from "@/lib/auth/password-accounts";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PASSWORD_SETUP_REQUIRED, passwordSetupMessage } from "@/lib/auth/password-policy";
+import { isPasswordStorageReady, registerPasswordAccount, reservePasswordAttempt, resetAccountPassword } from "@/lib/auth/password-accounts";
 import { createAndSetSession } from "@/lib/auth/session";
 import { signedInResponse } from "@/lib/auth/session-response";
 
@@ -29,6 +29,11 @@ export async function POST(request: Request) {
 
   const data = parsed.data;
   try {
+    if (!(await isPasswordStorageReady())) {
+      return Response.json({ error: passwordSetupMessage, code: PASSWORD_SETUP_REQUIRED }, {
+        status: 503, headers: noStore,
+      });
+    }
     if (data.action === "sign_in") {
       const account = await reservePasswordAttempt(data.email);
       const denied = () => fail("Sign-in failed. Check your details or use email recovery.", 401);

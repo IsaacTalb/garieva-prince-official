@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { AccessError, requireAdmin } from "@/lib/auth/session";
+import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { isDatabaseConfigured } from "@/lib/db/d1/client";
 import { PageIntro } from "@/components/shared/page-intro";
@@ -12,11 +12,6 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
   const title = Object.hasOwn(sections, section) ? sections[section] : null;
   if (!title) notFound();
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
-  try {
-    await requireAdmin();
-  } catch (error) {
-    if (error instanceof AccessError) notFound();
-    throw error;
-  }
+  await requireAdminPage();
   return <><PageIntro eyebrow="Garieva Prince operations" title={title}><p>Manage the house of Garieva Prince.</p></PageIntro><section className="page-content"><EmptyState title={`${title} management is coming.`} description="This workspace is part of the next release. No changes can be made here yet." /></section></>;
 }

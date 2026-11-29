@@ -2,11 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PASSWORD_SETUP_REQUIRED } from "@/lib/auth/password-policy";
 
-type Mode = "sign_in" | "sign_up" | "reset" | "email_code";
+type Mode = "sign_in" | "sign_up" | "reset" | "email_code" | "email_signup";
 
-export function SignInForm() {
+export function SignInForm({ destination }: { destination: "/admin" | "/account" }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("sign_in");
   const [email, setEmail] = useState("");
@@ -17,7 +17,9 @@ export function SignInForm() {
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [passwordUnavailable, setPasswordUnavailable] = useState(false);
   const isSignup = mode === "sign_up";
+  const isEmailSignup = mode === "email_signup";
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -36,11 +38,11 @@ export function SignInForm() {
       let payload: Record<string, string> = { action: mode, email, password };
       const requestingCode = mode !== "sign_in" && !codeSent;
       if (requestingCode) {
-        endpoint = isSignup ? "/api/auth/signup" : "/api/auth/signin";
-        payload = { email };
-      } else if (mode === "email_code") {
+        endpoint = isSignup || isEmailSignup ? "/api/auth/signup" : "/api/auth/signin";
+        payload = isSignup || mode === "reset" ? { email, method: "password" } : { email };
+      } else if (mode === "email_code" || isEmailSignup) {
         endpoint = "/api/auth/verify";
-        payload = { email, code, purpose: "sign_in" };
+        payload = { email, code, purpose: isEmailSignup ? "sign_up" : "sign_in" };
       } else if (isSignup || mode === "reset") {
         payload.code = code;
         if (isSignup) {
@@ -56,6 +58,7 @@ export function SignInForm() {
       });
       const result = await response.json();
       if (!response.ok) {
+        setPasswordUnavailable(result.code === PASSWORD_SETUP_REQUIRED);
         setMessage(result.error ?? "Please try again.");
         return;
       }
@@ -66,7 +69,7 @@ export function SignInForm() {
         setMessage("Password updated. Sign in with your new password.");
       } else {
         setPassword("");
-        router.replace("/account");
+        router.replace(destination);
         router.refresh();
       }
     } catch {
@@ -76,11 +79,11 @@ export function SignInForm() {
     }
   }
 
-  const heading = isSignup ? "Create your account" : mode === "reset"
+  const heading = isSignup || isEmailSignup ? "Create your account" : mode === "reset"
     ? "Reset your password" : mode === "email_code" ? "Sign in by email" : "Sign in";
   const showPassword = mode === "sign_in" || (isSignup && !codeSent) || (mode === "reset" && codeSent);
   const button = mode === "sign_in" ? "Sign in" : !codeSent ? "Send verification code" :
-    mode === "reset" ? "Set new password" : isSignup ? "Verify and create account" : "Verify and sign in";
+    mode === "reset" ? "Set new password" : isSignup || isEmailSignup ? "Verify and create account" : "Verify and sign in";
 
   return (
     <div className="sign-in-form">
@@ -88,7 +91,7 @@ export function SignInForm() {
       <h1>{heading}</h1>
       <div className="gp-auth-modes" aria-label="Account options">
         <button type="button" aria-pressed={mode === "sign_in"} onClick={() => switchMode("sign_in")} disabled={busy}>Sign in</button>
-        <button type="button" aria-pressed={isSignup} onClick={() => switchMode("sign_up")} disabled={busy}>Sign up</button>
+        <button type="button" aria-pressed={isSignup || isEmailSignup} onClick={() => switchMode("sign_up")} disabled={busy}>Sign up</button>
       </div>
       <form onSubmit={submit}>
         {isSignup && !codeSent && (
@@ -135,6 +138,13 @@ export function SignInForm() {
         <div className="gp-auth-alternatives">
           <button type="button" disabled={busy} onClick={() => switchMode("reset")}>Forgot password?</button>
           <button type="button" disabled={busy} onClick={() => switchMode("email_code")}>Use an email code</button>
+        </div>
+      )}
+      {passwordUnavailable && (isSignup || mode === "reset") && (
+        <div className="gp-auth-alternatives">
+          <button type="button" disabled={busy} onClick={() => switchMode(isSignup ? "email_signup" : "email_code")}>
+            {isSignup ? "Sign up with an email code" : "Sign in with an email code"}
+          </button>
         </div>
       )}
       <p className="form-message" role="status">{message}</p>
