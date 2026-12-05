@@ -28,11 +28,11 @@ export async function getAdminSectionRecords(db: AdminDatabase, section: AdminSe
   // Queries project only fields displayed by the authorized operations view.
   switch (section) {
     case "categories": return db`SELECT id, name, slug, CASE is_active WHEN 1 THEN 'Active' ELSE 'Hidden' END AS visibility FROM categories ORDER BY sort_order, name LIMIT 100`;
-    case "collections": return db`SELECT id, name, slug, status FROM collections ORDER BY name LIMIT 100`;
-    case "drops": return db`SELECT id, name, status, opens_at FROM drops ORDER BY opens_at DESC LIMIT 100`;
-    case "products": return db`SELECT id, name, slug, price, stock FROM products ORDER BY created_at DESC LIMIT 100`;
+    case "collections": return db`SELECT id, name, slug, status, description FROM collections WHERE deleted_at IS NULL ORDER BY name LIMIT 100`;
+    case "drops": return db`SELECT id, name, status, opens_at, slug, description FROM drops WHERE deleted_at IS NULL ORDER BY opens_at DESC LIMIT 100`;
+    case "products": return db`SELECT id, name, slug, price, stock, description, is_active FROM products ORDER BY created_at DESC LIMIT 100`;
     case "inventory": return db`
-      SELECT variant.id, product.name, trim(COALESCE(variant.color_name, '') || ' ' || COALESCE(variant.size, '')) AS variant, variant.stock
+      SELECT variant.id, product.name, trim(COALESCE(variant.color_name, '') || ' ' || COALESCE(variant.size, '')) AS variant, variant.stock, variant.product_id, variant.size, variant.color_name, variant.price
       FROM product_variants variant JOIN products product ON product.id = variant.product_id
       ORDER BY product.name, variant.size LIMIT 100
     `;
@@ -42,7 +42,7 @@ export async function getAdminSectionRecords(db: AdminDatabase, section: AdminSe
       FROM payments payment JOIN orders ON orders.id = payment.order_id
       ORDER BY payment.created_at DESC LIMIT 100
     `;
-    case "coupons": return db`SELECT id, code, discount_type, discount_value, used_count FROM coupons ORDER BY created_at DESC LIMIT 100`;
+    case "coupons": return db`SELECT id, code, discount_type, discount_value, used_count, is_active FROM coupons ORDER BY created_at DESC LIMIT 100`;
     case "admins": return db`
       SELECT admins.id, users.email, admins.role FROM admins JOIN users ON users.id = admins.user_id
       ORDER BY users.email LIMIT 100

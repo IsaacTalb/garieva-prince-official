@@ -7,8 +7,11 @@
 | Dashboard | Open Orders, Ownership Transfers, and Website Settings from the operations summary. |
 | Orders | List and open orders. The master list and details still render when migration 0010 is missing. Delivery challan management requires migration 0010 and private R2. |
 | Categories | List categories and create a category with a unique slug. Creation is attributed in the audit log. |
-| Products and Inventory | Review products and variants and adjust their stock. Changes are audited. Stock increases from zero can queue restock notifications. |
-| Customers, Users, Admins, Payments, and Coupons | Review existing records. These views do not change roles, approve payments, or issue coupons. |
+| Products and Inventory | Create and edit product details, pricing, visibility, and size/color variants. Adjust stock separately. Changes are audited. Stock increases from zero can queue restock notifications. |
+| Collections and Drops | Create drafts, assign or remove products, and publish or unpublish. Drops show their opening time and reveal assigned product links at the scheduled UTC time. This timing controls the Drops page. Product visibility in the general shop is managed separately. |
+| Coupons | Create percentage or fixed-amount coupons and enable or disable them. Coupon redemption depends on the future checkout flow. |
+| Admins | Super admins can grant admin or manager roles to verified existing accounts, and revoke those roles. Super admin assignments are outside this UI. |
+| Customers, Users, and Payments | Review existing records. |
 | Ownership Transfers | Monitor sender, recipient, garment serial, status, and audit events. Each current registered owner can transfer to another registered account using its email address. The recipient accepts, and the current owner confirms and completes the transfer. |
 | NFC and Website Settings | NFC inventory and the hardware-dependent provisioning scaffold remain available. Website Settings manages the homepage cover after migration 0014. |
 
@@ -34,13 +37,30 @@ an audit event for the affected garments with a current owner.
   Those records and their reservations are intentionally left for an operator.
   Review legacy public R2 media separately if it needs to be unpublished.
 
+### Resale reconciliation
+
+On the verified production D1 database, run this read-only query before
+approving migration `0015`. Work from order references and statuses. No customer
+addresses or payment proof are needed for the initial inventory.
+
+```sql
+SELECT order_number, status, payment_status, payout_status
+FROM resale_sales
+WHERE status IN ('pending_payment', 'paid', 'shipped')
+   OR payout_status = 'ready'
+ORDER BY created_at, id;
+```
+
+Stop new resale orders during cutover, reconcile any returned orders and
+payouts with the responsible operator, and preserve their records. Review
+migration `0016_catalog_publishing.sql` before deploying the Collections and
+Drops editors. If these tables were created manually, compare their schemas
+before applying the migration.
+
 ## Remaining work
 
-- Collections and Drops have repository scaffolding. Their tables are absent
-  from the checked-in migration chain, so screens show setup status on a fresh
-  installation. Full publishing and product assignment still need schema and UI.
-- Product and variant creation/editing beyond stock, category editing and
-  hierarchy, coupon issuance, and user/role management are unfinished.
+- Category editing and hierarchy, product media management, and checkout
+  coupon redemption remain unfinished.
 - Checkout, payment-proof review, and payment approval need a defined and
   tested business workflow. The read-only Payments view leaves money and
   payment status unchanged.

@@ -1,0 +1,114 @@
+import "server-only";
+import { z } from "zod";
+import type { getDatabase, DatabaseBatchStatement } from "@/lib/db/d1/client";
+
+const id = z.string().min(1).max(255);
+const name = z.string().trim().min(1).max(100);
+const slug = z.string().trim().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const description = z.string().trim().max(2000);
+const money = z.number().int().min(0).max(1_000_000_000);
+const campaign = z.enum(["collections", "drops"]);
+
+export const catalogAdminInput = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("campaign"), table: campaign, id: id.optional(), name, slug, description, published: z.boolean(), opensAt: z.iso.datetime().optional() })
+    .refine((entry) => entry.table === "collections" || Boolean(entry.opensAt), "Drops require a release date."),
+  z.strictObject({ action: z.literal("assignment"), table: campaign, id, productId: id, remove: z.boolean() }),
+  z.strictObject({ action: z.literal("product"), id: id.optional(), name, slug, description, price: money, active: z.boolean() }),
+  z.strictObject({ action: z.literal("variant"), id: id.optional(), productId: id, size: z.string().trim().max(50), color: z.string().trim().max(50), price: money.nullable() }),
+  z.strictObject({ action: z.literal("coupon"), code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,32}$/), kind: z.enum(["percentage", "fixed"]), amount: money.min(1) })
+    .refine((entry) => entry.kind !== "percentage" || entry.amount <= 100, "Percentages cannot exceed 100."),
+  z.strictObject({ action: z.literal("coupon_active"), id, active: z.boolean() }),
+  z.strictObject({ action: z.literal("grant_role"), email: z.string().trim().toLowerCase().pipe(z.email()), role: z.enum(["admin", "manager"]) }),
+  z.strictObject({ action: z.literal("revoke_role"), id }),
+]);
+
+export async function saveCatalogOperation(
+  db: ReturnType<typeof getDatabase>,
+  actorId: string,
+  input: z.infer<typeof catalogAdminInput>,
+) {
+  const recordId = "id" in input && input.id ? input.id : crypto.randomUUID();
+  let statement: DatabaseBatchStatement;
+  switch (input.action) {
+    case "campaign": {
+      const table = input.table;
+      const status = input.published ? "published" : "draft";
+      const isDrop = table === "drops";
+      const values = [input.name, input.slug, input.description, status, ...(isDrop ? [input.opensAt] : [])];
+      statement = input.id ? {
+        query: `UPDATE ${table} SET name=?, slug=?, description=?, status=?${isDrop ? ", opens_at=?" : ""}, updated_at=datetime('now') WHERE id=? AND deleted_at IS NULL`,
+        params: [...values, recordId],
+      } : {
+        query: `INSERT INTO ${table} (id,name,slug,description,status${isDrop ? ",opens_at" : ""}) VALUES (?,?,?,?,?${isDrop ? ",?" : ""}) ON CONFLICT(slug) DO NOTHING`,
+        params: [recordId, ...values],
+      };
+      break;
+    }
+    case "assignment": {
+      const column = input.table === "collections" ? "collection_id" : "drop_id";
+      const table = input.table === "collections" ? "collection_products" : "drop_products";
+      statement = input.remove ? {
+        query: `DELETE FROM ${table} WHERE ${column} = ? AND product_id = ?`, params: [recordId, input.productId],
+      } : {
+        query: `INSERT INTO ${table} (${column},product_id) SELECT campaign.id,product.id FROM ${input.table} campaign CROSS JOIN products product WHERE campaign.id=? AND campaign.deleted_at IS NULL AND product.id=? ON CONFLICT DO NOTHING`,
+        params: [recordId, input.productId],
+      };
+      break;
+    }
+    case "product":
+      statement = input.id ? {
+        query: "UPDATE products SET name=?, slug=?, description=?, price=?, is_active=?, updated_at=datetime('now') WHERE id=?",
+        params: [input.name, input.slug, input.description, input.price, Number(input.active), recordId],
+      } : {
+        query: "INSERT INTO products (id,name,slug,description,price,is_active) VALUES (?,?,?,?,?,?) ON CONFLICT(slug) DO NOTHING",
+        params: [recordId, input.name, input.slug, input.description, input.price, Number(input.active)],
+      };
+      break;
+    case "variant":
+      statement = input.id ? {
+        query: "UPDATE product_variants SET size=?, color_name=?, price=? WHERE id=? AND product_id=?",
+        params: [input.size, input.color, input.price, recordId, input.productId],
+      } : {
+        query: "INSERT INTO product_variants (id,product_id,size,color_name,price) SELECT ?,id,?,?,? FROM products WHERE id=?",
+        params: [recordId, input.size, input.color, input.price, input.productId],
+      };
+      break;
+    case "coupon":
+      statement = {
+        query: "INSERT INTO coupons (id,code,discount_type,discount_value,is_active) SELECT ?,?,?,?,0 WHERE NOT EXISTS (SELECT 1 FROM coupons WHERE lower(code)=lower(?))",
+        params: [recordId, input.code, input.kind, input.amount, input.code],
+      };
+      break;
+    case "coupon_active":
+      statement = { query: "UPDATE coupons SET is_active=?, updated_at=datetime('now') WHERE id=?", params: [Number(input.active), recordId] };
+      break;
+    case "grant_role":
+      statement = {
+        query: `INSERT INTO admins (id,user_id,role)
+          SELECT ?,candidate.id,? FROM users candidate
+          WHERE lower(candidate.email)=? AND candidate.email_verified_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM admins actor WHERE actor.user_id=? AND actor.role='super_admin')
+          ON CONFLICT(user_id) DO NOTHING`,
+        params: [recordId, input.role, input.email, actorId],
+      };
+      break;
+    case "revoke_role":
+      statement = {
+        query: `DELETE FROM admins WHERE id=? AND user_id != ? AND role IN ('admin','manager')
+          AND EXISTS (SELECT 1 FROM admins actor WHERE actor.user_id=? AND actor.role='super_admin')`,
+        params: [recordId, actorId, actorId],
+      };
+      break;
+  }
+
+  const [changed] = await db.batch([
+    statement,
+    {
+      query: `INSERT INTO audit_logs (id,actor_user_id,entity_type,entity_id,action,after_json)
+        SELECT ?,?, 'catalog_admin', ?, ?, ? WHERE changes() > 0`,
+      params: [crypto.randomUUID(), actorId, recordId, input.action,
+        JSON.stringify(input.action === "assignment" ? { productId: input.productId, removed: input.remove } : {})],
+    },
+  ]);
+  return changed === 1;
+}
