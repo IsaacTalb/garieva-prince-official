@@ -59,7 +59,8 @@ export async function placeCheckoutUsingDatabase(
   const priced = await Promise.all(input.lines.map(async (line) => {
     const [row] = await db`
       SELECT COALESCE(v.price, p.price) AS price
-      FROM products p LEFT JOIN product_variants v ON v.product_id = p.id AND v.id = ${line.variantId}
+      FROM products p LEFT JOIN product_variants v
+        ON v.product_id = p.id AND v.id = ${line.variantId} AND v.is_active = 1
       WHERE p.id = ${line.productId} AND p.is_active = 1
         AND ((${line.variantId} IS NULL AND NOT EXISTS (SELECT 1 FROM product_variants WHERE product_id=p.id))
              OR v.id IS NOT NULL)

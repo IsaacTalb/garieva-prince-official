@@ -8,13 +8,15 @@ const slug = z.string().trim().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$
 const description = z.string().trim().max(2000);
 const money = z.number().int().min(0).max(1_000_000_000);
 const campaign = z.enum(["collections", "drops"]);
+const campaignStatus = z.enum(["draft", "published", "scheduled", "active", "closed", "archived"]);
 
 export const catalogAdminInput = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("campaign"), table: campaign, id: id.optional(), name, slug, description, published: z.boolean(), opensAt: z.iso.datetime().optional() })
+  z.strictObject({ action: z.literal("campaign"), table: campaign, id: id.optional(), name, slug, description, status: campaignStatus, opensAt: z.iso.datetime().optional() })
+    .refine((entry) => entry.table === "drops" || ["draft", "published", "archived"].includes(entry.status), "Collections can only be draft, published, or archived.")
     .refine((entry) => entry.table === "collections" || Boolean(entry.opensAt), "Drops require a release date."),
   z.strictObject({ action: z.literal("assignment"), table: campaign, id, productId: id, remove: z.boolean() }),
   z.strictObject({ action: z.literal("product"), id: id.optional(), name, slug, description, price: money, active: z.boolean() }),
-  z.strictObject({ action: z.literal("variant"), id: id.optional(), productId: id, size: z.string().trim().max(50), color: z.string().trim().max(50), price: money.nullable() }),
+  z.strictObject({ action: z.literal("variant"), id: id.optional(), productId: id, size: z.string().trim().max(50), color: z.string().trim().max(50), price: money.nullable(), active: z.boolean() }),
   z.strictObject({ action: z.literal("category"), id, name, slug, active: z.boolean() }),
   z.strictObject({ action: z.literal("delete_variant"), id }),
   z.strictObject({ action: z.literal("grant_role"), email: z.string().trim().toLowerCase().pipe(z.email()), role: z.enum(["admin", "manager"]) }),
@@ -22,7 +24,7 @@ export const catalogAdminInput = z.discriminatedUnion("action", [
 ]);
 
 export async function saveCatalogOperation(
-  db: ReturnType<typeof getDatabase>,
+  db: Pick<ReturnType<typeof getDatabase>, "batch">,
   actorId: string,
   input: z.infer<typeof catalogAdminInput>,
 ) {
@@ -31,7 +33,7 @@ export async function saveCatalogOperation(
   switch (input.action) {
     case "campaign": {
       const table = input.table;
-      const status = input.published ? "published" : "draft";
+      const status = input.status;
       const isDrop = table === "drops";
       const values = [input.name, input.slug, input.description, status, ...(isDrop ? [input.opensAt] : [])];
       statement = input.id ? {
@@ -65,11 +67,11 @@ export async function saveCatalogOperation(
       break;
     case "variant":
       statement = input.id ? {
-        query: "UPDATE product_variants SET size=?, color_name=?, price=? WHERE id=? AND product_id=?",
-        params: [input.size, input.color, input.price, recordId, input.productId],
+        query: "UPDATE product_variants SET size=?, color_name=?, price=?, is_active=? WHERE id=? AND product_id=?",
+        params: [input.size, input.color, input.price, Number(input.active), recordId, input.productId],
       } : {
-        query: "INSERT INTO product_variants (id,product_id,size,color_name,price) SELECT ?,id,?,?,? FROM products WHERE id=?",
-        params: [recordId, input.size, input.color, input.price, input.productId],
+        query: "INSERT INTO product_variants (id,product_id,size,color_name,price,is_active) SELECT ?,id,?,?,?,? FROM products WHERE id=?",
+        params: [recordId, input.size, input.color, input.price, Number(input.active), input.productId],
       };
       break;
     case "category":
@@ -84,7 +86,12 @@ export async function saveCatalogOperation(
           AND NOT EXISTS (SELECT 1 FROM order_items WHERE variant_id=product_variants.id)
           AND NOT EXISTS (SELECT 1 FROM product_items WHERE variant_id=product_variants.id)
           AND NOT EXISTS (SELECT 1 FROM restock_subscriptions WHERE variant_id=product_variants.id)
-          AND NOT EXISTS (SELECT 1 FROM cart_items WHERE variant_id=product_variants.id)`,
+          AND NOT EXISTS (SELECT 1 FROM cart_items WHERE variant_id=product_variants.id)
+          AND NOT EXISTS (
+            SELECT 1 FROM audit_logs
+            WHERE entity_id=product_variants.id
+              AND entity_type IN ('catalog_admin','variant_stock')
+          )`,
         params: [recordId],
       };
       break;
@@ -107,13 +114,25 @@ export async function saveCatalogOperation(
       break;
   }
 
+  const auditDetails = (() => {
+    switch (input.action) {
+      case "campaign": return { table: input.table, name: input.name, slug: input.slug, status: input.status, opensAt: input.opensAt ?? null };
+      case "assignment": return { table: input.table, productId: input.productId, removed: input.remove };
+      case "product": return { name: input.name, slug: input.slug, description: input.description, price: input.price, active: input.active };
+      case "variant": return { productId: input.productId, size: input.size, color: input.color, price: input.price, active: input.active };
+      case "category": return { name: input.name, slug: input.slug, active: input.active };
+      case "delete_variant": return { deleted: true };
+      case "grant_role": return { email: input.email, role: input.role };
+      case "revoke_role": return { revoked: true };
+    }
+  })();
+
   const [changed] = await db.batch([
     statement,
     {
       query: `INSERT INTO audit_logs (id,actor_user_id,entity_type,entity_id,action,after_json)
         SELECT ?,?, 'catalog_admin', ?, ?, ? WHERE changes() > 0`,
-      params: [crypto.randomUUID(), actorId, recordId, input.action,
-        JSON.stringify(input.action === "assignment" ? { productId: input.productId, removed: input.remove } : {})],
+      params: [crypto.randomUUID(), actorId, recordId, input.action, JSON.stringify(auditDetails)],
     },
   ]);
   return changed === 1;

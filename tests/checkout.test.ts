@@ -4,6 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  CheckoutError,
   placeCheckoutUsingDatabase,
   type CheckoutDatabase,
 } from "../src/lib/checkout/placement";
@@ -233,6 +234,35 @@ test("COD records exactly a 10,000 MMK deposit and the remaining merchandise bal
     assert.equal(Number(details.balance_due), 185_000);
     assert.equal(Number(details.delivery_fee), 4_000);
     assert.match(String(order?.order_number), /^195K-\d{6}$/);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("archived variants are unavailable to checkout and cannot be reserved by a stale request", async () => {
+  const { database, execute, sqlite } = await createDatabase();
+  try {
+    execute("UPDATE product_variants SET is_active=0 WHERE id=?", ["variant-195k"]);
+    await assert.rejects(
+      placeCheckoutUsingDatabase(
+        checkoutInput(crypto.randomUUID(), "product-variant", "mmqr", "variant-195k"),
+        { id: "customer-1", email: "one@example.test" },
+        database,
+        deliveryConfig,
+      ),
+      CheckoutError,
+    );
+
+    execute("INSERT INTO orders (id,order_number,user_id,customer_name,customer_email,customer_phone,total_amount) VALUES (?,?,?,?,?,?,?)",
+      ["stale-order", "STALE-ORDER", "customer-1", "Synthetic", "one@example.test", "09123456789", 195_000]);
+    execute("INSERT INTO checkout_orders (order_id,delivery_address,delivery_option,delivery_fee,payment_reference,payment_note,balance_due) VALUES (?,?,?,?,?,?,?)",
+      ["stale-order", "1 Test Street", "doorstep", 0, "STALE-REF", "STALE-REF", 0]);
+    assert.throws(() => execute(
+      "INSERT INTO order_items (id,order_id,product_id,variant_id,quantity,unit_price) VALUES (?,?,?,?,?,?)",
+      ["stale-item", "stale-order", "product-variant", "variant-195k", 1, 195_000],
+    ), /checkout_stock_or_price_changed/);
+    assert.equal(sqlite.exec("SELECT stock FROM product_variants WHERE id='variant-195k'")[0].values[0][0], 1);
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM order_items WHERE id='stale-item'")[0].values[0][0], 0);
   } finally {
     sqlite.close();
   }

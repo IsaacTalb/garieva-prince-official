@@ -15,7 +15,28 @@ export async function POST(request: Request) {
     }
 
     if (!(await saveCatalogOperation(db, actor.id, parsed.data))) {
-      return Response.json({ error: "No change made. Check that the record exists, is eligible, and has a unique slug or code." }, { status: 409 });
+      const error = (() => {
+        switch (parsed.data.action) {
+          case "campaign":
+          case "product":
+            return parsed.data.id
+              ? "The record no longer exists or its slug is already in use."
+              : "That slug is already in use.";
+          case "assignment":
+            return "No assignment changed. Check that the campaign and product exist and that the assignment is not already present.";
+          case "variant":
+            return "No change made. Check that the product and variant exist.";
+          case "category":
+            return "No change made. Check that the category exists and its slug is unique.";
+          case "delete_variant":
+            return "This variant has stock, history, or active references and cannot be deleted. Hide it instead.";
+          case "grant_role":
+            return "Choose a verified existing account that does not already have an admin role.";
+          case "revoke_role":
+            return "Only another admin or manager role can be revoked.";
+        }
+      })();
+      return Response.json({ error }, { status: 409 });
     }
     return Response.json({ success: true });
   } catch (error) {
