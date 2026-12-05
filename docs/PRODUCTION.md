@@ -77,6 +77,18 @@ an authorized operator verify the identity and approve the role assignment.
 A signed-out visitor to an admin page is redirected to sign in and returns to
 the dashboard after authentication.
 
+### Homepage cover
+
+Apply migration `0014_homepage_cover.sql` before publishing settings. In
+**Admin → Website Settings**, choose Live Now, a Coming Soon countdown with a
+UTC launch time, or full-height brand media. The countdown switches to Live
+Now at zero. Live and media covers link to the collections page.
+
+Use a public HTTPS URL from the approved R2 media domain or another trusted
+host. The editor accepts MP4, MOV, and GIF URLs. H.264 MP4 has the broadest
+video support across desktop and mobile. Add a still image for reduced-motion
+visitors, paused playback, and browsers that cannot play the selected file.
+
 ## R2, Brevo, and domain
 
 - **R2**. Keep the private bucket's public access and custom domains disabled. Restrict its S3 credentials to the required buckets and operations. Public resale images use the configured public HTTPS origin. Delivery challans use short-lived signed redirects after order-owner or admin authorization. During an approved smoke test, verify access with the owner, another customer, and a signed-out browser.
