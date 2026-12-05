@@ -64,8 +64,7 @@ Back up R2 separately with protected copies and inventory checks for both bucket
 If password sign-in, signup, or recovery reports that password access is
 unavailable, verify `0012_account_passwords.sql` in the production migration
 ledger and confirm that the production Worker's `DB` binding points to that
-database. Also verify `0013_product_media.sql` for Account Resale. An upgraded
-Worker can still use email-code access when password storage is missing.
+database. Also verify `0013_product_media.sql` for Account Resale. The admin dashboard flags missing password storage. Sign-in opens in email-code mode until the migration is available.
 Email-code access requires working Brevo delivery. A password signup or reset
 request detects missing password storage before sending or consuming a code.
 

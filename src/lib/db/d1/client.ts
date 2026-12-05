@@ -564,6 +564,10 @@ export function getDatabase() {
           updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
       `);
+      const catalogMigration = path.join(
+        /* turbopackIgnore: true */ process.cwd(), "cloudflare", "migrations", "0016_catalog_publishing.sql",
+      );
+      if (fs.existsSync(catalogMigration)) localSql.database.exec(fs.readFileSync(catalogMigration, "utf8"));
       persistDatabase();
     }
   }

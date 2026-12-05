@@ -14,7 +14,7 @@ export function SiteHeader() {
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return null;
 
   return (
-    <header className="site-header">
+    <header className={pathname === "/" ? "site-header header-over-hero" : "site-header"}>
       <nav className="header-glass storefront-nav" aria-label="Main navigation">
         <div className="storefront-nav-links">
           {links.map(({ href, label }) => (
