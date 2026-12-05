@@ -5,7 +5,7 @@ import { PageIntro } from "@/components/shared/page-intro";
 import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
-import { getAdminOrder } from "@/lib/orders/delivery-challan";
+import { getAdminOrder, hasDeliveryChallanStorage } from "@/lib/orders/delivery-challan";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Manage order" };
@@ -19,7 +19,9 @@ export default async function AdminOrderDetailPage({
   await requireAdminPage();
 
   const { orderId } = await params;
-  const order = await getAdminOrder(getDatabase(), orderId);
+  const db = getDatabase();
+  const challansAvailable = await hasDeliveryChallanStorage(db);
+  const order = await getAdminOrder(db, orderId, challansAvailable);
   if (!order) notFound();
 
   const canShip =
@@ -44,13 +46,13 @@ export default async function AdminOrderDetailPage({
             <div><dt>Tracking number</dt><dd>{order.trackingNumber ?? "Not entered"}</dd></div>
           </dl>
         </article>
-        <DeliveryChallanAdmin
+        {challansAvailable ? <DeliveryChallanAdmin
           canShip={canShip}
           courier={order.courier}
           document={order.deliveryChallan}
           orderId={order.id}
           trackingNumber={order.trackingNumber}
-        />
+        /> : <p>Apply D1 migration 0010 to manage delivery challans.</p>}
         <Link className="text-link" href="/admin/orders">
           Back to orders
         </Link>

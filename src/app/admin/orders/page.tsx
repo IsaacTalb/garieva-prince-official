@@ -4,7 +4,7 @@ import { PageIntro } from "@/components/shared/page-intro";
 import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
-import { getAdminOrders } from "@/lib/orders/delivery-challan";
+import { getAdminOrders, hasDeliveryChallanStorage } from "@/lib/orders/delivery-challan";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Orders" };
@@ -13,7 +13,9 @@ export default async function AdminOrdersPage() {
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
   await requireAdminPage();
 
-  const orders = await getAdminOrders(getDatabase());
+  const db = getDatabase();
+  const challansAvailable = await hasDeliveryChallanStorage(db);
+  const orders = await getAdminOrders(db, challansAvailable);
 
   return (
     <>
@@ -21,6 +23,7 @@ export default async function AdminOrdersPage() {
         <p>Review order status, courier details, and delivery challans.</p>
       </PageIntro>
       <section className="page-content">
+        {!challansAvailable && <p>Orders are available. Apply D1 migration 0010 to manage delivery challans.</p>}
         {orders.length === 0 ? (
           <div className="content-card">
             <EmptyState
@@ -42,7 +45,7 @@ export default async function AdminOrdersPage() {
                   <div><dt>Total</dt><dd>{order.totalAmount.toLocaleString("en-US")} MMK</dd></div>
                   <div><dt>Courier</dt><dd>{order.courier ?? "Not entered"}</dd></div>
                   <div><dt>Tracking</dt><dd>{order.trackingNumber ?? "Not entered"}</dd></div>
-                  <div><dt>Delivery challan</dt><dd>{order.hasDeliveryChallan ? "Uploaded" : "Not uploaded"}</dd></div>
+                  <div><dt>Delivery challan</dt><dd>{!challansAvailable ? "Unavailable" : order.hasDeliveryChallan ? "Uploaded" : "Not uploaded"}</dd></div>
                 </dl>
                 <Link
                   className="outline-button"

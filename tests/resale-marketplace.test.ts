@@ -351,3 +351,35 @@ test("unpaid reservations expire and make their listing available again", async 
     db.close();
   }
 });
+
+test("retiring resale restores transfers for unencumbered pieces and preserves an open sale", async () => {
+  const { database, db } = await createMarketplaceDatabase();
+  try {
+    const listingId = await createPublishedListing(database);
+    const migration = await readFile("cloudflare/migrations/0015_retire_resale_listings.sql", "utf8");
+    db.exec(migration);
+    assert.equal(db.exec("SELECT status FROM product_items WHERE id = 'item'")[0].values[0][0], "owned");
+    assert.equal(db.exec("SELECT status FROM resale_listings")[0].values[0][0], "withdrawn");
+    assert.equal(db.exec("SELECT COUNT(*) FROM audit_logs WHERE action = 'resale_retired_transfer_restored'")[0].values[0][0], 1);
+
+    await database`UPDATE resale_listings SET status = 'active' WHERE id = ${listingId}`;
+    await database`UPDATE product_items SET status = 'listed_for_resale' WHERE id = 'item'`;
+    const created = await createResaleSale(database, {
+      saleId: "legacy-pending",
+      orderNumber: "GP-LEGACY",
+      listingId,
+      buyerUserId: "buyer",
+      shippingName: "Buyer",
+      shippingPhone: "123456789",
+      shippingAddress: "10 Example Street",
+      paymentExpiresAt: "2099-01-01T00:00:00.000Z",
+    });
+    assert.equal(created, true);
+    db.exec(migration);
+    assert.equal(db.exec("SELECT status FROM product_items WHERE id = 'item'")[0].values[0][0], "listed_for_resale");
+    assert.equal(db.exec("SELECT status FROM resale_listings")[0].values[0][0], "reserved");
+    assert.equal(db.exec("SELECT status FROM resale_sales")[0].values[0][0], "pending_payment");
+  } finally {
+    db.close();
+  }
+});
