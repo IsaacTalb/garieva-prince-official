@@ -83,6 +83,12 @@ unpaid orders. Cancellation returns reserved inventory.
 If Brevo fails, the approval remains recorded. Failed claim codes are
 invalidated and the order shows a retry action. A state of `sending` after an
 interruption requires checking Brevo and D1 audit records before recovery.
+Claim codes expire 24 hours after issue; an expired code is rejected. If one
+expires before delivery, an admin must reissue it for that allocated item via
+`/api/admin/ownership-claims`. Reissue marks the old code expired, and D1
+enforces at most one active code per garment. The checkout confirmation retry
+is for failed email attempts; it does not automatically renew codes from an
+already-sent email.
 Coupon controls are removed. Historical coupon rows remain available for
 record retention.
 

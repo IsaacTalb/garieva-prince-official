@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
 import { getPaymentReview, notifyVerifiedOrder } from "@/lib/checkout/review";
+import { approveCheckoutPayment, cancelCheckoutOrder } from "@/lib/checkout/review-actions";
 
 const orderId = z.string().min(1).max(255);
 const input = z.discriminatedUnion("action", [
@@ -33,32 +34,21 @@ export async function POST(request: Request) {
 
     const db = getDatabase();
     if (data.action === "cancel") {
-      const [updated] = await db.batch([
-        { query: "UPDATE orders SET status='cancelled', payment_status='rejected' WHERE id=? AND status='pending' AND payment_status='pending'", params: [data.orderId] },
-        { query: "UPDATE payments SET status='rejected', reviewed_by=?, reviewed_at=datetime('now'), admin_notes=? WHERE order_id=? AND changes()=1", params: [admin.id, data.reason, data.orderId] },
-        { query: "INSERT INTO audit_logs (id,actor_user_id,entity_type,entity_id,action) SELECT ?,?,'order',?,'payment_cancelled' WHERE changes()=1", params: [crypto.randomUUID(), admin.id, data.orderId] },
-      ]);
-      if (!updated) return Response.json({ error: "This payment has already been reviewed." }, { status: 409 });
+      const cancelled = await cancelCheckoutOrder(db, data.orderId, admin.id, data.reason);
+      if (!cancelled) return Response.json({ error: "This payment has already been reviewed." }, { status: 409 });
       return Response.json({ success: true });
     }
 
-    if (Number(order.amount) !== data.amount || order.payment_note !== data.note) {
+    const approval = await approveCheckoutPayment(db, order, admin.id, data);
+    if (approval === "mismatch") {
       return Response.json({ error: "The received amount and bank note must match this order." }, { status: 409 });
     }
-    const [verified] = await db.batch([
-      {
-        query: `UPDATE checkout_orders SET verified_transaction=?, delivery_fee=?
-                WHERE order_id=? AND verified_transaction IS NULL AND EXISTS (
-                  SELECT 1 FROM orders WHERE id=? AND status='pending' AND payment_status='pending'
-                )`,
-        params: [data.transaction, data.deliveryFee, data.orderId, data.orderId],
-      },
-      { query: "UPDATE orders SET status='paid', payment_status='approved', courier=?, tracking_number=? WHERE id=? AND changes()=1", params: [data.courier || null, data.tracking || null, data.orderId] },
-      { query: "UPDATE payments SET status='approved', reviewed_by=?, reviewed_at=datetime('now') WHERE order_id=? AND changes()=1", params: [admin.id, data.orderId] },
-      { query: "INSERT INTO audit_logs (id,actor_user_id,entity_type,entity_id,action) SELECT ?,?,'order',?,'payment_approved' WHERE changes()=1", params: [crypto.randomUUID(), admin.id, data.orderId] },
-      { query: "UPDATE product_items SET status='sold', updated_at=datetime('now') WHERE status='reserved' AND changes()=1 AND id IN (SELECT product_item_id FROM order_items WHERE order_id=?)", params: [data.orderId] },
-    ]);
-    if (!verified) return Response.json({ error: "This payment has already been reviewed." }, { status: 409 });
+    if (approval === "duplicate-transaction") {
+      return Response.json({ error: "That bank transaction has already been matched to an order." }, { status: 409 });
+    }
+    if (approval !== "approved") {
+      return Response.json({ error: "This payment has already been reviewed." }, { status: 409 });
+    }
     return Response.json({ success: true, email: await notifyVerifiedOrder(data.orderId, admin.id) });
   } catch (error) {
     if (error instanceof AccessError) return Response.json({ error: error.message }, { status: error.status });

@@ -188,34 +188,15 @@ test("claim fails without approved payment and leaves the code active", async ()
   }
 });
 
-test("two valid codes cannot assign the same garment to different users", async () => {
-  const { db, batch } = await createClaimDatabase();
+test("a garment cannot have two active claim codes", async () => {
+  const { db } = await createClaimDatabase();
   try {
-    const statement = db.prepare(
-      `INSERT INTO ownership_claim_codes
-        (id, product_item_id, code_hash, status, expires_at)
-        VALUES ('claim-2', 'item-1', 'hash-2', 'active', '2099-01-01T00:00:00.000Z')`,
-    );
-    statement.step();
+    const statement = db.prepare(`INSERT INTO ownership_claim_codes
+      (id, product_item_id, code_hash, status, expires_at)
+      VALUES ('claim-2', 'item-1', 'hash-2', 'active', '2099-01-01T00:00:00.000Z')`);
+    assert.throws(() => statement.step(), /UNIQUE constraint failed/);
     statement.free();
-
-    const results = await Promise.all([
-      claimOwnershipAtomically({ batch }, {
-        publicId: "GP-CLAIM-1",
-        userId: "user-1",
-        codeHash: "hash-1",
-        ownershipId: "ownership-1",
-      }),
-      claimOwnershipAtomically({ batch }, {
-        publicId: "GP-CLAIM-1",
-        userId: "user-2",
-        codeHash: "hash-2",
-        ownershipId: "ownership-2",
-      }),
-    ]);
-
-    assert.equal(results.filter(Boolean).length, 1);
-    assert.equal(db.exec("SELECT COUNT(*) FROM ownerships WHERE is_current = 1")[0].values[0][0], 1);
+    assert.equal(db.exec("SELECT COUNT(*) FROM ownership_claim_codes WHERE status='active'")[0].values[0][0], 1);
   } finally {
     db.close();
   }

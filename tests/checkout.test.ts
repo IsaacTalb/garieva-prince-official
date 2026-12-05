@@ -1,0 +1,449 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFile, readdir } from "node:fs/promises";
+import path from "node:path";
+import { test } from "node:test";
+import {
+  placeCheckoutUsingDatabase,
+  type CheckoutDatabase,
+} from "../src/lib/checkout/placement";
+import {
+  approveCheckoutPayment,
+  cancelCheckoutOrder,
+} from "../src/lib/checkout/review-actions";
+import { notifyVerifiedOrderUsingDatabase } from "../src/lib/checkout/notification";
+import { fetchMerchantQr } from "../src/lib/checkout/qr-image";
+import { issueOwnershipClaimCode } from "../src/lib/nfc/claim-code-issuer";
+import {
+  claimOwnershipAtomically,
+  hashOwnershipClaimCode,
+} from "../src/lib/nfc/claims";
+
+type SQLiteValue = string | number | null | Uint8Array;
+type SQLiteStatement = {
+  bind(values: SQLiteValue[]): void;
+  step(): boolean;
+  getAsObject(): Record<string, SQLiteValue>;
+  free(): void;
+};
+type SQLiteDatabase = {
+  exec(query: string): Array<{ columns: string[]; values: SQLiteValue[][] }>;
+  prepare(query: string): SQLiteStatement;
+  getRowsModified(): number;
+  close(): void;
+};
+type SqlJsInitializer = () => Promise<{ Database: new () => SQLiteDatabase }>;
+type SqlJsModule = SqlJsInitializer | { default?: SqlJsInitializer };
+
+const sqlModule = createRequire(import.meta.url)(
+  "sql.js/dist/sql-wasm-inline.js",
+) as SqlJsModule;
+
+async function initializeDatabase() {
+  if (typeof sqlModule === "function") return sqlModule();
+  if (typeof sqlModule.default === "function") return sqlModule.default();
+  throw new TypeError("The SQL.js inline-WASM initializer is unavailable.");
+}
+
+async function createDatabase() {
+  const SQL = await initializeDatabase();
+  const sqlite = new SQL.Database();
+  const migrationDirectory = path.resolve("cloudflare", "migrations");
+  const migrations = (await readdir(migrationDirectory))
+    .filter((name) => /^\d+.*\.sql$/.test(name))
+    .sort();
+  for (const migration of migrations) {
+    sqlite.exec(await readFile(path.join(migrationDirectory, migration), "utf8"));
+  }
+
+  const execute = (query: string, params: SQLiteValue[] = []) => {
+    const statement = sqlite.prepare(query);
+    try {
+      statement.bind(params);
+      statement.step();
+      return sqlite.getRowsModified();
+    } finally {
+      statement.free();
+    }
+  };
+  let batchTail = Promise.resolve();
+  const database = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    const query = strings.reduce(
+      (text, part, index) => text + (index ? "?" : "") + part,
+      "",
+    );
+    const statement = sqlite.prepare(query);
+    try {
+      statement.bind(values as SQLiteValue[]);
+      const rows: Record<string, SQLiteValue>[] = [];
+      while (statement.step()) rows.push(statement.getAsObject());
+      return rows;
+    } finally {
+      statement.free();
+    }
+  }) as CheckoutDatabase;
+  database.batch = async (statements) => {
+    const previous = batchTail;
+    let release!: () => void;
+    batchTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    sqlite.exec("BEGIN TRANSACTION");
+    try {
+      const changes = statements.map(({ query, params }) =>
+        execute(query, params as SQLiteValue[]),
+      );
+      sqlite.exec("COMMIT");
+      return changes;
+    } catch (error) {
+      sqlite.exec("ROLLBACK");
+      throw error;
+    } finally {
+      release();
+    }
+  };
+
+  execute("INSERT INTO users (id,email) VALUES (?,?)", ["customer-1", "one@example.test"]);
+  execute("INSERT INTO users (id,email) VALUES (?,?)", ["customer-2", "two@example.test"]);
+  execute(
+    "INSERT INTO products (id,name,slug,price,stock) VALUES (?,?,?,?,?)",
+    ["product-75k", "75K Coat", "75k-coat", 75_000, 8],
+  );
+  execute(
+    "INSERT INTO products (id,name,slug,price,stock) VALUES (?,?,?,?,?)",
+    ["product-variant", "195K Coat", "195k-coat", 250_000, 8],
+  );
+  execute(
+    "INSERT INTO product_variants (id,product_id,size,stock,price) VALUES (?,?,?,?,?)",
+    ["variant-195k", "product-variant", "L", 1, 195_000],
+  );
+  execute(
+    "INSERT INTO products (id,name,slug,price,stock) VALUES (?,?,?,?,?)",
+    ["product-4175k", "4.175M Coat", "4175k-coat", 4_175_000, 2],
+  );
+  execute(
+    "INSERT INTO products (id,name,slug,price,stock) VALUES (?,?,?,?,?)",
+    ["product-single", "Single Stock", "single-stock", 75_000, 1],
+  );
+  execute(
+    "INSERT INTO products (id,name,slug,price,stock) VALUES (?,?,?,?,?)",
+    ["product-nfc", "NFC Garment", "nfc-garment", 75_000, 3],
+  );
+  execute(
+    "INSERT INTO product_items (id,product_id,variant_id,public_id,serial_number,status) VALUES (?,?,?,?,?,?)",
+    ["item-nfc-1", "product-nfc", null, "GP-AUDIT-1", "SERIAL-1", "available"],
+  );
+  execute(
+    "INSERT INTO nfc_tags (id,product_item_id,chip_uid,provisioning_status) VALUES (?,?,?,?)",
+    ["tag-nfc-1", "item-nfc-1", "04AABBCC", "qa_passed"],
+  );
+
+  return { database, execute, sqlite };
+}
+
+function checkoutInput(
+  requestId: string,
+  productId: string,
+  method: "mmqr" | "cod",
+  variantId: string | null = null,
+) {
+  return {
+    requestId,
+    name: "Synthetic Customer",
+    phone: "09123456789",
+    address: "12 Test Street, Yangon",
+    deliveryOption: "doorstep",
+    method,
+    lines: [{ productId, variantId, quantity: 1 }],
+  };
+}
+
+const deliveryConfig = {
+  deliveryOptions: [{ id: "doorstep", label: "Doorstep delivery", fee: 4_000 }],
+};
+
+test("full MMQR payments use database prices and exclude delivery from the payable amount", async () => {
+  const { database, sqlite } = await createDatabase();
+  try {
+    const order75k = await placeCheckoutUsingDatabase(
+      checkoutInput(crypto.randomUUID(), "product-75k", "mmqr"),
+      { id: "customer-1", email: "one@example.test" },
+      database,
+      deliveryConfig,
+    );
+    const order4175k = await placeCheckoutUsingDatabase(
+      checkoutInput(crypto.randomUUID(), "product-4175k", "mmqr"),
+      { id: "customer-1", email: "one@example.test" },
+      database,
+      deliveryConfig,
+    );
+
+    assert.equal(Number(order75k?.total_amount), 75_000);
+    assert.equal(Number(order75k?.amount), 75_000);
+    assert.match(String(order75k?.order_number), /^75K-\d{6}$/);
+    assert.equal(Number(order4175k?.total_amount), 4_175_000);
+    assert.equal(Number(order4175k?.amount), 4_175_000);
+    assert.match(String(order4175k?.order_number), /^4\.175M-\d{6}$/);
+    assert.equal(
+      sqlite.exec("SELECT delivery_fee FROM checkout_orders WHERE order_id = '" + String(order75k?.id) + "'")[0].values[0][0],
+      4_000,
+    );
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("the configured merchant QR proxy returns a bounded downloadable image", async () => {
+  const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  let requested = false;
+  const response = await fetchMerchantQr(
+    new URL("https://merchant.example.test/qr.png"),
+    async (input, init) => {
+      requested = String(input) === "https://merchant.example.test/qr.png"
+        && init?.redirect === "error";
+      return new Response(image, { headers: { "content-type": "image/png" } });
+    },
+  );
+
+  assert.equal(requested, true);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "image/png");
+  assert.match(response.headers.get("content-disposition") ?? "", /garieva-prince-mmqr\.png/);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), image);
+});
+
+test("COD records exactly a 10,000 MMK deposit and the remaining merchandise balance", async () => {
+  const { database, sqlite } = await createDatabase();
+  try {
+    const order = await placeCheckoutUsingDatabase(
+      checkoutInput(crypto.randomUUID(), "product-variant", "cod", "variant-195k"),
+      { id: "customer-1", email: "one@example.test" },
+      database,
+      deliveryConfig,
+    );
+    const [details] = await database`
+      SELECT payment_note, balance_due, delivery_fee
+      FROM checkout_orders WHERE order_id=${String(order?.id)}
+    `;
+
+    assert.equal(Number(order?.total_amount), 195_000);
+    assert.equal(Number(order?.amount), 10_000);
+    assert.equal(details.payment_note, "Deposit");
+    assert.equal(Number(details.balance_due), 185_000);
+    assert.equal(Number(details.delivery_fee), 4_000);
+    assert.match(String(order?.order_number), /^195K-\d{6}$/);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("duplicate requests are idempotent and concurrent buyers cannot oversell products or variants", async () => {
+  const { database, sqlite } = await createDatabase();
+  try {
+    const duplicateId = crypto.randomUUID();
+    const sameRequest = checkoutInput(duplicateId, "product-75k", "mmqr");
+    const duplicateResults = await Promise.all([
+      placeCheckoutUsingDatabase(sameRequest, { id: "customer-1", email: "one@example.test" }, database, deliveryConfig),
+      placeCheckoutUsingDatabase(sameRequest, { id: "customer-1", email: "one@example.test" }, database, deliveryConfig),
+    ]);
+    assert.equal(duplicateResults[0]?.id, duplicateResults[1]?.id);
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM orders")[0].values[0][0], 1);
+    assert.equal(sqlite.exec("SELECT stock FROM products WHERE id='product-75k'")[0].values[0][0], 7);
+
+    const competingOrders = await Promise.allSettled([
+      placeCheckoutUsingDatabase(checkoutInput(crypto.randomUUID(), "product-single", "mmqr"), { id: "customer-1", email: "one@example.test" }, database, deliveryConfig),
+      placeCheckoutUsingDatabase(checkoutInput(crypto.randomUUID(), "product-single", "mmqr"), { id: "customer-2", email: "two@example.test" }, database, deliveryConfig),
+    ]);
+    assert.equal(competingOrders.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(competingOrders.filter((result) => result.status === "rejected").length, 1);
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM orders WHERE order_number LIKE '75K-%'")[0].values[0][0], 2);
+    assert.equal(sqlite.exec("SELECT stock FROM products WHERE id='product-single'")[0].values[0][0], 0);
+
+    const competingVariantOrders = await Promise.allSettled([
+      placeCheckoutUsingDatabase(checkoutInput(crypto.randomUUID(), "product-variant", "mmqr", "variant-195k"), { id: "customer-1", email: "one@example.test" }, database, deliveryConfig),
+      placeCheckoutUsingDatabase(checkoutInput(crypto.randomUUID(), "product-variant", "mmqr", "variant-195k"), { id: "customer-2", email: "two@example.test" }, database, deliveryConfig),
+    ]);
+    assert.equal(competingVariantOrders.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(competingVariantOrders.filter((result) => result.status === "rejected").length, 1);
+    assert.equal(sqlite.exec("SELECT stock FROM product_variants WHERE id='variant-195k'")[0].values[0][0], 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("admin approval requires the expected amount and note and rejects reused transaction IDs", async () => {
+  const { database, sqlite } = await createDatabase();
+  try {
+    const first = await placeCheckoutUsingDatabase(
+      checkoutInput(crypto.randomUUID(), "product-75k", "mmqr"),
+      { id: "customer-1", email: "one@example.test" },
+      database,
+      deliveryConfig,
+    );
+    const second = await placeCheckoutUsingDatabase(
+      checkoutInput(crypto.randomUUID(), "product-75k", "mmqr"),
+      { id: "customer-2", email: "two@example.test" },
+      database,
+      deliveryConfig,
+    );
+    const readPending = async (orderId: string) => {
+      const [row] = await database`
+        SELECT o.id, o.status, p.status AS payment_status, p.amount, checkout.payment_note
+        FROM orders o JOIN payments p ON p.order_id=o.id
+        JOIN checkout_orders checkout ON checkout.order_id=o.id WHERE o.id=${orderId}
+      `;
+      return {
+        id: String(row.id),
+        status: String(row.status),
+        payment_status: String(row.payment_status),
+        amount: Number(row.amount),
+        payment_note: String(row.payment_note),
+      };
+    };
+    const approval = {
+      amount: 75_000,
+      note: String(first?.order_number),
+      transaction: "BANK-TXN-001",
+      deliveryFee: 4_000,
+      courier: "Synthetic Courier",
+      tracking: "TRACK-001",
+    };
+
+    assert.equal(
+      await approveCheckoutPayment(database, await readPending(String(first?.id)), "admin-test", { ...approval, amount: 1 }),
+      "mismatch",
+    );
+    assert.equal(
+      await approveCheckoutPayment(database, await readPending(String(first?.id)), "admin-test", { ...approval, note: "wrong-note" }),
+      "mismatch",
+    );
+    assert.equal(
+      await approveCheckoutPayment(database, await readPending(String(first?.id)), "admin-test", approval),
+      "approved",
+    );
+    assert.equal(
+      await approveCheckoutPayment(database, await readPending(String(second?.id)), "admin-test", {
+        ...approval,
+        note: String(second?.order_number),
+        transaction: "BANK-TXN-001",
+      }),
+      "duplicate-transaction",
+    );
+    assert.equal(sqlite.exec("SELECT payment_status FROM orders WHERE id='" + String(first?.id) + "'")[0].values[0][0], "approved");
+    assert.equal(sqlite.exec("SELECT payment_status FROM orders WHERE id='" + String(second?.id) + "'")[0].values[0][0], "pending");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("cancelling an unpaid order releases reserved stock exactly once", async () => {
+  const { database, sqlite } = await createDatabase();
+  try {
+    const order = await placeCheckoutUsingDatabase(
+      checkoutInput(crypto.randomUUID(), "product-nfc", "cod"),
+      { id: "customer-1", email: "one@example.test" },
+      database,
+      deliveryConfig,
+    );
+    assert.equal(sqlite.exec("SELECT stock FROM products WHERE id='product-nfc'")[0].values[0][0], 2);
+    assert.equal(sqlite.exec("SELECT status FROM product_items WHERE id='item-nfc-1'")[0].values[0][0], "reserved");
+    assert.equal(await cancelCheckoutOrder(database, String(order?.id), "admin-test", "Customer cancelled"), true);
+    assert.equal(await cancelCheckoutOrder(database, String(order?.id), "admin-test", "Repeated cancel"), false);
+    assert.equal(sqlite.exec("SELECT stock FROM products WHERE id='product-nfc'")[0].values[0][0], 3);
+    assert.equal(sqlite.exec("SELECT status FROM product_items WHERE id='item-nfc-1'")[0].values[0][0], "available");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("failed confirmation retries preserve approval, send required details, and replace expired claim codes", async () => {
+  const priorPepper = process.env.AUTH_OTP_PEPPER;
+  process.env.AUTH_OTP_PEPPER = "checkout-regression-test-pepper-32-chars";
+  const { database, sqlite } = await createDatabase();
+  try {
+    const order = await placeCheckoutUsingDatabase(
+      checkoutInput(crypto.randomUUID(), "product-nfc", "cod"),
+      { id: "customer-1", email: "one@example.test" },
+      database,
+      deliveryConfig,
+    );
+    const [pending] = await database`
+      SELECT o.id, o.status, p.status AS payment_status, p.amount, checkout.payment_note
+      FROM orders o JOIN payments p ON p.order_id=o.id
+      JOIN checkout_orders checkout ON checkout.order_id=o.id WHERE o.id=${String(order?.id)}
+    `;
+    assert.equal(
+      await approveCheckoutPayment(database, {
+        id: String(pending.id),
+        status: String(pending.status),
+        payment_status: String(pending.payment_status),
+        amount: Number(pending.amount),
+        payment_note: String(pending.payment_note),
+      }, "admin-test", {
+        amount: 10_000,
+        note: "Deposit",
+        transaction: "BANK-COD-001",
+        deliveryFee: 4_000,
+        courier: "Test Courier",
+        tracking: "TRACK-COD-001",
+      }),
+      "approved",
+    );
+
+    let shouldFail = true;
+    const emails: Array<{ textContent: string }> = [];
+    const dependencies = {
+      database,
+      issueClaimCode: (productItemId: string, orderId: string, actorId: string) =>
+        issueOwnershipClaimCode(database, productItemId, orderId, actorId),
+      sendEmail: async (email: { textContent: string }) => {
+        emails.push(email);
+        if (shouldFail) throw new Error("Mock email transport failure");
+      },
+    };
+    assert.equal(await notifyVerifiedOrderUsingDatabase(String(order?.id), "admin-test", dependencies), "failed");
+    assert.equal(sqlite.exec("SELECT payment_status FROM orders WHERE id='" + String(order?.id) + "'")[0].values[0][0], "approved");
+    assert.equal(sqlite.exec("SELECT email_state FROM checkout_orders WHERE order_id='" + String(order?.id) + "'")[0].values[0][0], "failed");
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM ownership_claim_codes WHERE status='active'")[0].values[0][0], 0);
+
+    shouldFail = false;
+    const retryResults = await Promise.all([
+      notifyVerifiedOrderUsingDatabase(String(order?.id), "admin-test", dependencies),
+      notifyVerifiedOrderUsingDatabase(String(order?.id), "admin-test", dependencies),
+    ]);
+    assert.deepEqual(retryResults.sort(), ["sent", "unchanged"]);
+    assert.equal(await notifyVerifiedOrderUsingDatabase(String(order?.id), "admin-test", dependencies), "unchanged");
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM ownership_claim_codes WHERE status='active'")[0].values[0][0], 1);
+    assert.match(emails[1].textContent, /NFC Garment/);
+    assert.match(emails[1].textContent, /4,000 MMK/);
+    assert.match(emails[1].textContent, /65,000 MMK/);
+    assert.match(emails[1].textContent, /TRACK-COD-001/);
+    const code = emails[1].textContent.match(/Ownership claim code: ([A-F0-9]{40})/)?.[1];
+    assert.ok(code);
+
+    const [claim] = await database`
+      SELECT id, code_hash FROM ownership_claim_codes WHERE product_item_id='item-nfc-1' AND status='active'
+    `;
+    await database`
+      UPDATE ownership_claim_codes SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=${String(claim.id)}
+    `;
+    assert.equal(
+      await claimOwnershipAtomically({ batch: database.batch }, {
+        publicId: "GP-AUDIT-1",
+        userId: "customer-1",
+        codeHash: await hashOwnershipClaimCode(code),
+        ownershipId: crypto.randomUUID(),
+      }),
+      false,
+    );
+    const replacement = await issueOwnershipClaimCode(database, "item-nfc-1", String(order?.id), "admin-test");
+    assert.notEqual(replacement.code, code);
+    assert.equal(sqlite.exec("SELECT status FROM ownership_claim_codes WHERE id='" + String(claim.id) + "'")[0].values[0][0], "expired");
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM ownership_claim_codes WHERE status='active'")[0].values[0][0], 1);
+  } finally {
+    if (priorPepper === undefined) delete process.env.AUTH_OTP_PEPPER;
+    else process.env.AUTH_OTP_PEPPER = priorPepper;
+    sqlite.close();
+  }
+});
