@@ -1,0 +1,68 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+
+export function PaymentReviewForm({ orderId, amount, note, pending, emailState }: {
+  orderId: string; amount: number; note: string; pending: boolean; emailState: string;
+}) {
+  const router = useRouter();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>, action: "approve" | "cancel" | "retry_email") {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const read = (key: string) => String(form.get(key) ?? "");
+    const details = action === "approve" ? {
+      amount: Number(read("amount")), note: read("note"), transaction: read("transaction"),
+      deliveryFee: Number(read("deliveryFee")), courier: read("courier"), tracking: read("tracking"),
+    } : action === "cancel" ? { reason: read("reason") } : {};
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/payment-review", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, action, ...details }),
+      });
+      const result = await response.json();
+      setMessage(!response.ok ? result.error : result.email === "failed"
+        ? "Payment saved. Email delivery failed and can be retried."
+        : result.email === "unchanged" ? "The email is already sent or being processed."
+          : "Saved.");
+      router.refresh();
+    } catch {
+      setMessage("Could not verify the result. Reload this order before retrying.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="content-card">
+    <h2>MMQR payment review</h2>
+    <p>Expected {amount.toLocaleString("en-US")} MMK · Bank note: <strong>{note}</strong></p>
+    {pending ? <>
+      <form className="checkout-form" onSubmit={(event) => submit(event, "approve")}>
+        <label>Amount received (MMK)<input name="amount" required type="number" min={1} /></label>
+        <label>Bank payment note<input name="note" required maxLength={80} /></label>
+        <label>Bank transaction ID<input name="transaction" required minLength={3} maxLength={120} /></label>
+        <label>Delivery fee payable at doorstep (MMK)<input name="deliveryFee" required type="number" min={0} max={100000000} /></label>
+        <label>Courier (optional)<input name="courier" maxLength={100} /></label>
+        <label>Tracking number (optional)<input name="tracking" maxLength={120} /></label>
+        <button type="submit" className="primary-link" disabled={busy}>Verify payment and email customer</button>
+      </form>
+      <details>
+        <summary>Cancel unpaid order</summary>
+        <form className="checkout-form" onSubmit={(event) => submit(event, "cancel")}>
+          <label>Reason<input name="reason" required minLength={3} maxLength={300} /></label>
+          <button className="outline-button" type="submit" disabled={busy}>Cancel and release stock</button>
+        </form>
+      </details>
+    </> : <>
+      <p>Confirmation email: {emailState}</p>
+      {emailState === "failed" && <form onSubmit={(event) => submit(event, "retry_email")}>
+        <button className="outline-button" type="submit" disabled={busy}>Retry confirmation email</button>
+      </form>}
+    </>}
+    {message && <p role="status">{message}</p>}
+  </section>;
+}

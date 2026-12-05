@@ -564,10 +564,10 @@ export function getDatabase() {
           updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
       `);
-      const catalogMigration = path.join(
-        /* turbopackIgnore: true */ process.cwd(), "cloudflare", "migrations", "0016_catalog_publishing.sql",
-      );
-      if (fs.existsSync(catalogMigration)) localSql.database.exec(fs.readFileSync(catalogMigration, "utf8"));
+      for (const filename of ["0016_catalog_publishing.sql", "0017_manual_checkout.sql"]) {
+        const migration = path.join(/* turbopackIgnore: true */ process.cwd(), "cloudflare", "migrations", filename);
+        if (fs.existsSync(migration)) localSql.database.exec(fs.readFileSync(migration, "utf8"));
+      }
       persistDatabase();
     }
   }

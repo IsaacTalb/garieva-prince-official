@@ -27,9 +27,9 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
     (await db`SELECT 1 FROM admins WHERE user_id = ${admin.id} AND role = 'super_admin'`)[0]
   );
   const createAction = campaign ? "campaign" : key === "products" ? "product" : key === "inventory" ? "variant"
-    : key === "coupons" ? "coupon" : canGrant ? "grant_role" : undefined;
-  const editAction = campaign ? "campaign" : key === "products" ? "product" : key === "inventory" ? "variant"
-    : key === "coupons" ? "coupon_active" : canGrant ? "revoke_role" : undefined;
+    : canGrant ? "grant_role" : undefined;
+  const editAction = campaign ? "campaign" : key === "products" ? "product" : key === "inventory" ? "variant" : key === "categories" ? "category"
+    : canGrant ? "revoke_role" : undefined;
   return (
     <>
       <PageIntro eyebrow="Garieva Prince operations" title={title}>
@@ -44,6 +44,7 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
             <table>
               <caption className="sr-only">{title}</caption>
               <thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}
+                {key === "payments" && <th scope="col">Order</th>}
                 {key === "transfers" && <th scope="col">History</th>}
                 {stockAction && <th scope="col">Adjust stock</th>}
                 {editAction && <th scope="col">Manage</th>}</tr></thead>
@@ -57,8 +58,10 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
                     {editAction && <td>
                       {(editAction !== "revoke_role" || record.role !== "super_admin") &&
                         <CatalogEditor action={editAction} table={campaign} record={{ id, ...record }} />}
+                      {key === "inventory" && Number(record.stock) === 0 && <CatalogEditor action="delete_variant" record={{ id }} />}
                       {campaign && <CatalogEditor action="assignment" table={campaign} record={{ id }} products={options} />}
                     </td>}
+                    {key === "payments" && <td><Link className="text-link" href={`/admin/orders/${encodeURIComponent(String(id))}`}>Review payment</Link></td>}
                     {key === "transfers" && <td><Link className="text-link" href={`/admin/transfers/${encodeURIComponent(String(id))}`}>View audit</Link></td>}
                   </tr>
                 ))}

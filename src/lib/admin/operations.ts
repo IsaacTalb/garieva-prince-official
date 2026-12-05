@@ -11,7 +11,6 @@ export const adminSections = {
   inventory: { title: "Inventory", columns: ["Product", "Variant", "Stock"], table: "product_variants" },
   customers: { title: "Customers", columns: ["Name", "Email", "Verified at"], table: "users" },
   payments: { title: "Payments", columns: ["Order", "Method", "Amount (MMK)", "Status"], table: "payments" },
-  coupons: { title: "Coupons", columns: ["Code", "Type", "Value", "Uses"], table: "coupons" },
   admins: { title: "Admins", columns: ["Email", "Role"], table: "admins" },
   users: { title: "Users", columns: ["Name", "Email", "Created"], table: "users" },
   transfers: { title: "Ownership transfers", columns: ["Serial", "Sender", "Recipient", "Status", "Requested"], table: "ownership_transfers" },
@@ -27,7 +26,7 @@ export async function getAdminSectionRecords(db: AdminDatabase, section: AdminSe
 
   // Queries project only fields displayed by the authorized operations view.
   switch (section) {
-    case "categories": return db`SELECT id, name, slug, CASE is_active WHEN 1 THEN 'Active' ELSE 'Hidden' END AS visibility FROM categories ORDER BY sort_order, name LIMIT 100`;
+    case "categories": return db`SELECT id, name, slug, CASE is_active WHEN 1 THEN 'Active' ELSE 'Hidden' END AS visibility, is_active FROM categories ORDER BY sort_order, name LIMIT 100`;
     case "collections": return db`SELECT id, name, slug, status, description FROM collections WHERE deleted_at IS NULL ORDER BY name LIMIT 100`;
     case "drops": return db`SELECT id, name, status, opens_at, slug, description FROM drops WHERE deleted_at IS NULL ORDER BY opens_at DESC LIMIT 100`;
     case "products": return db`SELECT id, name, slug, price, stock, description, is_active FROM products ORDER BY created_at DESC LIMIT 100`;
@@ -38,11 +37,10 @@ export async function getAdminSectionRecords(db: AdminDatabase, section: AdminSe
     `;
     case "customers": return db`SELECT id, name, email, email_verified_at FROM users WHERE EXISTS (SELECT 1 FROM orders WHERE orders.user_id = users.id) ORDER BY created_at DESC LIMIT 100`;
     case "payments": return db`
-      SELECT payment.id, orders.order_number, payment.method, payment.amount, payment.status
+      SELECT orders.id, orders.order_number, payment.method, payment.amount, payment.status
       FROM payments payment JOIN orders ON orders.id = payment.order_id
       ORDER BY payment.created_at DESC LIMIT 100
     `;
-    case "coupons": return db`SELECT id, code, discount_type, discount_value, used_count, is_active FROM coupons ORDER BY created_at DESC LIMIT 100`;
     case "admins": return db`
       SELECT admins.id, users.email, admins.role FROM admins JOIN users ON users.id = admins.user_id
       ORDER BY users.email LIMIT 100

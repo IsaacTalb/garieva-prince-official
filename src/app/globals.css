@@ -409,3 +409,10 @@ dialog::backdrop { background: #00000055; backdrop-filter: blur(3px); }
 .admin-operation-form label { display: grid; gap: 4px; }
 .admin-operation-form input { padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); }
 .admin-operation-form input[type="number"] { width: 8ch; }
+
+.checkout-form { display: grid; gap: 12px; align-content: start; justify-items: start; }
+.checkout-form label { display: grid; gap: 5px; width: 100%; max-width: 520px; }
+.checkout-form input:not([type="checkbox"]), .checkout-form select, .checkout-form textarea {
+  width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm, 8px);
+}
+.checkout-qr { display: block; max-width: 100%; height: auto; object-fit: contain; }

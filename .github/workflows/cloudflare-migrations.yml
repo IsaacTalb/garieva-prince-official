@@ -1,0 +1,39 @@
+name: Apply production D1 migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_reviewed_migrations:
+        description: Confirm pending migrations, production backup, and legacy resale reconciliation were reviewed
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_reviewed_migrations
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Rehearse repository migrations locally
+        run: npx --no-install wrangler d1 migrations apply DB --local --persist-to "$RUNNER_TEMP/gp-d1"
+      - name: Apply reviewed migrations to production DB
+        run: npx --no-install wrangler d1 migrations apply DB --env production --remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

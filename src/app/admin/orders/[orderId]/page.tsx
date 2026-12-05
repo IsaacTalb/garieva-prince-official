@@ -1,3 +1,5 @@
+import { PaymentReviewForm } from "@/components/admin/payment-review-form";
+import { getPaymentReview } from "@/lib/checkout/review";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DeliveryChallanAdmin } from "@/components/orders/delivery-challan-admin";
@@ -23,6 +25,7 @@ export default async function AdminOrderDetailPage({
   const challansAvailable = await hasDeliveryChallanStorage(db);
   const order = await getAdminOrder(db, orderId, challansAvailable);
   if (!order) notFound();
+  const payment = await getPaymentReview(orderId);
 
   const canShip =
     order.paymentStatus === "approved" &&
@@ -46,6 +49,16 @@ export default async function AdminOrderDetailPage({
             <div><dt>Tracking number</dt><dd>{order.trackingNumber ?? "Not entered"}</dd></div>
           </dl>
         </article>
+        {payment && <>
+          <div className="content-card">
+            <h2>Delivery information</h2>
+            <p>{String(payment.delivery_address)}</p>
+            <p>Method: {payment.method === "cod" ? "Cash on delivery deposit" : "MMQR full payment"}</p>
+            <p>Remaining item balance: {Number(payment.balance_due).toLocaleString("en-US")} MMK</p>
+          </div>
+          {payment.status !== "cancelled" && <PaymentReviewForm orderId={order.id} amount={Number(payment.amount)}
+            note={String(payment.payment_note)} pending={payment.status === "pending"} emailState={String(payment.email_state)} />}
+        </>}
         {challansAvailable ? <DeliveryChallanAdmin
           canShip={canShip}
           courier={order.courier}

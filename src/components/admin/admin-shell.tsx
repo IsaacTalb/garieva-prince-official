@@ -17,7 +17,6 @@ const sections = [
   { title: "Customers", href: "/admin/customers", icon: Users },
   { title: "Payments", href: "/admin/payments", icon: CreditCard },
   { title: "Transfers", href: "/admin/transfers", icon: Layers },
-  { title: "Coupons", href: "/admin/coupons", icon: Tag },
   { title: "Website Settings", href: "/admin/settings", icon: Settings },
   { title: "Admins", href: "/admin/admins", icon: Shield },
   { title: "Users", href: "/admin/users", icon: Users },

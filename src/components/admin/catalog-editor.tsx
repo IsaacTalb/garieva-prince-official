@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 type Option = { id: string; name: string };
 type Props = {
-  action: "campaign" | "assignment" | "product" | "variant" | "coupon" | "coupon_active" | "grant_role" | "revoke_role";
+  action: "category" | "delete_variant" | "campaign" | "assignment" | "product" | "variant" | "grant_role" | "revoke_role";
   table?: "collections" | "drops";
   record?: Record<string, unknown>;
   products?: Option[];
@@ -16,8 +16,8 @@ export function CatalogEditor({ action, table, record, products = [] }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const text = (key: string) => String(record?.[key] ?? "");
-  const editLabel = action === "assignment" ? "Assign or remove product" : action === "grant_role" ? "Grant role"
-    : action === "revoke_role" ? "Revoke role" : action === "coupon_active" ? "Coupon availability"
+  const editLabel = action === "delete_variant" ? "Delete unused variant" : action === "assignment" ? "Assign or remove product" : action === "grant_role" ? "Grant role"
+    : action === "revoke_role" ? "Revoke role"
       : record ? "Edit" : "Create";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -27,6 +27,9 @@ export function CatalogEditor({ action, table, record, products = [] }: Props) {
     const id = record ? text("id") : undefined;
     let payload: Record<string, unknown> = { action, id };
     switch (action) {
+      case "category":
+        payload = { ...payload, name: read("name"), slug: read("slug"), active: form.has("active") };
+        break;
       case "campaign":
         payload = { ...payload, table, name: read("name"), slug: read("slug"), description: read("description"),
           published: form.has("published"), opensAt: read("opensAt") ? read("opensAt") + ":00Z" : undefined };
@@ -41,12 +44,6 @@ export function CatalogEditor({ action, table, record, products = [] }: Props) {
       case "variant":
         payload = { ...payload, productId: record ? text("product_id") : read("productId"), size: read("size"), color: read("color"),
           price: read("price") ? Number(read("price")) : null };
-        break;
-      case "coupon":
-        payload = { action, code: read("code"), kind: read("kind"), amount: Number(read("amount")) };
-        break;
-      case "coupon_active":
-        payload.active = form.has("active");
         break;
       case "grant_role":
         payload = { action, email: read("email"), role: read("role") };
@@ -73,10 +70,10 @@ export function CatalogEditor({ action, table, record, products = [] }: Props) {
     <details>
       <summary>{editLabel}</summary>
       <form className="admin-operation-form" onSubmit={submit}>
-        {["campaign", "product"].includes(action) && <>
+        {["campaign", "product", "category"].includes(action) && <>
           <label>Name<input name="name" required maxLength={100} defaultValue={text("name")} /></label>
           <label>Slug<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={text("slug")} /></label>
-          <label>Description<textarea name="description" maxLength={2000} defaultValue={text("description")} /></label>
+          {action !== "category" && <label>Description<textarea name="description" maxLength={2000} defaultValue={text("description")} /></label>}
         </>}
         {action === "campaign" && <>
           {table === "drops" && <label>Release time (UTC)<input type="datetime-local" name="opensAt" required defaultValue={text("opens_at").replace(" ", "T").slice(0, 16)} /></label>}
@@ -94,18 +91,14 @@ export function CatalogEditor({ action, table, record, products = [] }: Props) {
         </>}
         {(action === "product" || action === "variant") &&
           <label>Price (MMK){action === "variant" && " · Optional"}<input type="number" name="price" min={0} max={1000000000} required={action === "product"} defaultValue={text("price")} /></label>}
-        {(action === "product" || action === "coupon_active") &&
+        {(action === "product" || action === "category") &&
           <label><input type="checkbox" name="active" defaultChecked={Number(record?.is_active) === 1} /> Active</label>}
-        {action === "coupon" && <>
-          <label>Coupon code<input name="code" required minLength={3} maxLength={32} /></label>
-          <label>Discount<select name="kind"><option value="percentage">Percentage</option><option value="fixed">Fixed amount (MMK)</option></select></label>
-          <label>Value<input type="number" name="amount" min={1} max={1000000000} required /></label>
-        </>}
         {action === "grant_role" && <>
           <label>Verified user email<input name="email" type="email" required maxLength={255} /></label>
           <label>Role<select name="role"><option value="admin">Admin</option><option value="manager">Manager</option></select></label>
         </>}
-        <button type="submit" disabled={busy} className="outline-button">{busy ? "Saving…" : editLabel === "Revoke role" ? editLabel : "Save"}</button>
+        {action === "delete_variant" && <p>Only variants with no stock, orders, garments, or subscriptions can be deleted.</p>}
+        <button type="submit" disabled={busy} className="outline-button">{busy ? "Saving…" : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save"}</button>
         <span role="status">{message}</span>
       </form>
     </details>

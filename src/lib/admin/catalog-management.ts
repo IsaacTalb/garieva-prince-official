@@ -15,9 +15,8 @@ export const catalogAdminInput = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("assignment"), table: campaign, id, productId: id, remove: z.boolean() }),
   z.strictObject({ action: z.literal("product"), id: id.optional(), name, slug, description, price: money, active: z.boolean() }),
   z.strictObject({ action: z.literal("variant"), id: id.optional(), productId: id, size: z.string().trim().max(50), color: z.string().trim().max(50), price: money.nullable() }),
-  z.strictObject({ action: z.literal("coupon"), code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,32}$/), kind: z.enum(["percentage", "fixed"]), amount: money.min(1) })
-    .refine((entry) => entry.kind !== "percentage" || entry.amount <= 100, "Percentages cannot exceed 100."),
-  z.strictObject({ action: z.literal("coupon_active"), id, active: z.boolean() }),
+  z.strictObject({ action: z.literal("category"), id, name, slug, active: z.boolean() }),
+  z.strictObject({ action: z.literal("delete_variant"), id }),
   z.strictObject({ action: z.literal("grant_role"), email: z.string().trim().toLowerCase().pipe(z.email()), role: z.enum(["admin", "manager"]) }),
   z.strictObject({ action: z.literal("revoke_role"), id }),
 ]);
@@ -73,14 +72,21 @@ export async function saveCatalogOperation(
         params: [recordId, input.size, input.color, input.price, input.productId],
       };
       break;
-    case "coupon":
+    case "category":
       statement = {
-        query: "INSERT INTO coupons (id,code,discount_type,discount_value,is_active) SELECT ?,?,?,?,0 WHERE NOT EXISTS (SELECT 1 FROM coupons WHERE lower(code)=lower(?))",
-        params: [recordId, input.code, input.kind, input.amount, input.code],
+        query: "UPDATE categories SET name=?, slug=?, is_active=?, updated_at=datetime('now') WHERE id=?",
+        params: [input.name, input.slug, Number(input.active), recordId],
       };
       break;
-    case "coupon_active":
-      statement = { query: "UPDATE coupons SET is_active=?, updated_at=datetime('now') WHERE id=?", params: [Number(input.active), recordId] };
+    case "delete_variant":
+      statement = {
+        query: `DELETE FROM product_variants WHERE id=? AND stock=0
+          AND NOT EXISTS (SELECT 1 FROM order_items WHERE variant_id=product_variants.id)
+          AND NOT EXISTS (SELECT 1 FROM product_items WHERE variant_id=product_variants.id)
+          AND NOT EXISTS (SELECT 1 FROM restock_subscriptions WHERE variant_id=product_variants.id)
+          AND NOT EXISTS (SELECT 1 FROM cart_items WHERE variant_id=product_variants.id)`,
+        params: [recordId],
+      };
       break;
     case "grant_role":
       statement = {

@@ -6,12 +6,12 @@
 | --- | --- |
 | Dashboard | Open Orders, Ownership Transfers, and Website Settings from the operations summary. |
 | Orders | List and open orders. The master list and details still render when migration 0010 is missing. Delivery challan management requires migration 0010 and private R2. |
-| Categories | List categories and create a category with a unique slug. Creation is attributed in the audit log. |
+| Categories | View, create, edit, and hide categories. Category changes are audited. |
 | Products and Inventory | Create and edit product details, pricing, visibility, and size/color variants. Adjust stock separately. Changes are audited. Stock increases from zero can queue restock notifications. |
 | Collections and Drops | Create drafts, assign or remove products, and publish or unpublish. Drops show their opening time and reveal assigned product links at the scheduled UTC time. This timing controls the Drops page. Product visibility in the general shop is managed separately. |
-| Coupons | Create percentage or fixed-amount coupons and enable or disable them. Coupon redemption depends on the future checkout flow. |
 | Admins | Super admins can grant admin or manager roles to verified existing accounts, and revoke those roles. Super admin assignments are outside this UI. |
-| Customers, Users, and Payments | Review existing records. |
+| Customers and Users | Review existing records. |
+| Payments | Open the order from the payment list, match the bank transaction, approve it, or cancel an unpaid order and release its stock. |
 | Ownership Transfers | Monitor sender, recipient, garment serial, status, and audit events. Each current registered owner can transfer to another registered account using its email address. The recipient accepts, and the current owner confirms and completes the transfer. |
 | NFC and Website Settings | NFC inventory and the hardware-dependent provisioning scaffold remain available. Website Settings manages the homepage cover after migration 0014. |
 
@@ -57,13 +57,44 @@ migration `0016_catalog_publishing.sql` before deploying the Collections and
 Drops editors. If these tables were created manually, compare their schemas
 before applying the migration.
 
+## MMQR checkout
+
+Set the production Worker's `CHECKOUT_MMQR_URL` to the actual public HTTPS
+merchant QR image (PNG, JPEG, or WebP, at most 2 MB, no redirect). Use a
+trusted host. Leave checkout unavailable until the image and migration
+`0017_manual_checkout.sql` are ready. Never use a personal or sample QR for
+production.
+
+Customers sign in, add products to the cart, and enter name, phone and
+doorstep address. The item total comes from current D1 prices. For full
+payment, the MMQR note is the generated reference, such as `75K-198394` or
+`4.175M-198394`. Cash on delivery requires a 10,000 MMK deposit with the
+note `Deposit`. The remaining item balance and delivery fee are collected
+at the doorstep. Shipping is excluded from the QR payment amount.
+
+In **Admin → Orders**, open the order and check the actual bank amount and
+note. Enter the bank transaction ID, the delivery fee to collect on arrival,
+and any courier or tracking details. The transaction ID can settle only one
+order. Approval records the payment and sends a confirmation via Brevo
+with item details, the delivery fee, remaining balance, tracking if known,
+and a claim code for each allocated eligible NFC garment. Cancel only
+unpaid orders. Cancellation returns reserved inventory.
+
+If Brevo fails, the approval remains recorded. Failed claim codes are
+invalidated and the order shows a retry action. A state of `sending` after an
+interruption requires checking Brevo and D1 audit records before recovery.
+Coupon controls are removed. Historical coupon rows remain available for
+record retention.
+
 ## Remaining work
 
-- Category editing and hierarchy, product media management, and checkout
-  coupon redemption remain unfinished.
-- Checkout, payment-proof review, and payment approval need a defined and
-  tested business workflow. The read-only Payments view leaves money and
-  payment status unchanged.
+- Category hierarchy editing, product media management, bulk edits, and
+  broader create/edit operations for customer records remain unfinished.
+- Verify the actual merchant QR, bank reconciliation and real email
+  delivery before enabling production checkout. GP verifies payment in the
+  dashboard after comparing it with the bank statement. There is no direct
+  bank integration, automatic payment verification, refund operation, or
+  payment-proof upload in this release.
 - Real tag provisioning needs the approved reader, hardware, managed key
   access, and physical QA. Live production D1, Brevo, R2, and account flows
   still need verification on the deployed Worker.
