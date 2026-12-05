@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { AddToCart } from "@/components/checkout/add-to-cart";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -42,10 +43,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           <p className="eyebrow">Garieva Prince</p>
           <h1>{product.name}</h1>
           <p>{product.description}</p>
-          <div className="content-card">
-            <p>Purchasing is not available yet. The shop is preparing to open.</p>
-            <button className="primary-link" disabled>Coming soon</button>
-          </div>
+          <AddToCart id={product.id} name={product.name} stock={product.stock} price={product.price} variants={product.variants} />
           {product.variants.length === 0 && product.stock > 0 ? (
             <div className="content-card"><p>This option is currently available.</p></div>
           ) : (

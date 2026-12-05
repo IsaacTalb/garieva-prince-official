@@ -17,6 +17,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Replay D1 migrations on a fresh database
+        run: npx --no-install wrangler d1 migrations apply DB --local --persist-to "$RUNNER_TEMP/gp-d1"
+        env:
+          WRANGLER_SEND_METRICS: 'false'
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: '1'

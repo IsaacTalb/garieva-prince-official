@@ -1,3 +1,5 @@
+import { PaymentInstructions } from "@/components/checkout/checkout-flow";
+import { getCheckoutPayment } from "@/lib/checkout/orders";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccountNavigation } from "@/components/account/account-navigation";
@@ -16,9 +18,13 @@ export default async function AccountOrderDetailPage({
 }) {
   const user = await requirePageUser();
   const { orderId } = await params;
-  const order = await getCustomerOrder(getDatabase(), orderId, user.id);
+  const db = getDatabase();
+  const order = await getCustomerOrder(db, orderId, user.id);
   if (!order) notFound();
 
+  const [paymentTable] = await db`SELECT 1 FROM sqlite_master WHERE name='checkout_orders' AND type='table'`;
+  const payment = paymentTable && order.paymentStatus === "pending" && order.status === "pending"
+    ? await getCheckoutPayment(orderId, user.id) : null;
   const shipped = ["shipped", "delivered"].includes(order.status);
 
   return (
@@ -54,6 +60,10 @@ export default async function AccountOrderDetailPage({
             Back to order history
           </Link>
         </article>
+        {payment && <PaymentInstructions receipt={{
+          id: String(payment.id), order_number: String(payment.order_number), total_amount: Number(payment.total_amount),
+          amount: Number(payment.amount), balance_due: Number(payment.balance_due), payment_note: String(payment.payment_note),
+        }} />}
       </section>
     </>
   );

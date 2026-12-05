@@ -50,11 +50,13 @@ export async function getPublishedProductBySlug(
 export async function getPublishedProductDetailsBySlug(slug: string): Promise<
   | (PublicProduct & {
       stock: number;
+      price: number;
       variants: {
         id: string;
         size: string | null;
         colorName: string | null;
         stock: number;
+        price: number;
       }[];
     })
   | null
@@ -62,7 +64,7 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
   const db = getDatabase();
   const rows = await db`
     SELECT p.id, p.name, p.slug, COALESCE(p.description, '') AS description,
-           p.stock, v.id AS variant_id, v.size, v.color_name, v.stock AS variant_stock
+           p.stock, p.price, v.id AS variant_id, v.size, v.color_name, v.stock AS variant_stock, COALESCE(v.price,p.price) AS variant_price
     FROM products p
     LEFT JOIN product_variants v ON v.product_id = p.id
     WHERE p.is_active = 1 AND p.slug = ${slug}
@@ -78,6 +80,7 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
       image_alt: null,
     }),
     stock: Number(row.stock),
+    price: Number(row.price),
     variants: rows
       .filter((variant) => variant.variant_id != null)
       .map((variant) => ({
@@ -85,6 +88,7 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
         size: variant.size == null ? null : String(variant.size),
         colorName: variant.color_name == null ? null : String(variant.color_name),
         stock: Number(variant.variant_stock),
+        price: Number(variant.variant_price),
       })),
   };
 }

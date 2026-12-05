@@ -98,6 +98,26 @@ host. The editor accepts MP4, MOV, and GIF URLs. H.264 MP4 has the broadest
 video support across desktop and mobile. Add a still image for reduced-motion
 visitors, paused playback, and browsers that cannot play the selected file.
 
+### Applying migrations with GitHub Actions
+
+The deployment workflow checks the ledger and stops when migrations are
+pending. PR CI replays the migration directory on fresh local D1. Once the
+release is merged to `main`, the separate **Apply production D1 migrations**
+workflow can apply the reviewed batch to the production `DB` binding. Run
+it only after verifying the target, backing up D1, and reconciling the
+resale cutover. The GitHub production token needs permission to query and
+modify that D1 database. Re-run the read-only ledger check before deploying.
+
+Running migration SQL in the dashboard without Wrangler does not update the
+ledger. If the physical schema and ledger differ, reconcile both before
+applying the remaining batch. Migration `0012` uses `IF NOT EXISTS`, so
+Wrangler can record it after a correct manual creation. Earlier non-idempotent
+migrations need individual review.
+
+The checkout introduced in `0017` requires the public merchant
+`CHECKOUT_MMQR_URL` Worker variable. See [MMQR checkout](ADMIN_OPERATIONS.md#mmqr-checkout)
+for the required payment and delivery checks.
+
 ## R2, Brevo, and domain
 
 - **R2**. Keep the private bucket's public access and custom domains disabled. Restrict its S3 credentials to the required buckets and operations. Public resale images use the configured public HTTPS origin. Delivery challans use short-lived signed redirects after order-owner or admin authorization. During an approved smoke test, verify access with the owner, another customer, and a signed-out browser.
@@ -126,7 +146,7 @@ Roll the Worker back to the recorded compatible version from Cloudflare deployme
 | R2 | Verify public reads and private isolation using approved test objects. **Live bucket access unverified.** |
 | EMAIL | Confirm Brevo sender authentication, OTP receipt, and restock delivery. **Production email unverified.** |
 | COMMERCE | Approve real product content, variants, stock, prices, and media. Catalog reads currently return image placeholders, and storefront cart and checkout are informational or empty states. Scope the launch accordingly. |
-| PAYMENT | Approve public payment instructions and operator procedures. The storefront proof submission path is absent and its legacy approval write is disabled. Verify resale approval independently before accepting money. |
+| PAYMENT | Approve public payment instructions and operator procedures. Verify the merchant QR and admin bank reconciliation against approved test payments before accepting production payments. |
 | OWNERSHIP | Decide whether bearer claims permit gifts. Verify permitted claim and transfer workflows, role checks, and audit entries on approved data. |
 | NFC | **Blocked on hardware, reader, key custody, SDM verification, and physical QA.** Keep verified authenticity unavailable until cleared. |
 | LEGACY RESALE | Marketplace retired. Reconcile existing transactions and payouts before rollout. Ownership transfers remain available. |
