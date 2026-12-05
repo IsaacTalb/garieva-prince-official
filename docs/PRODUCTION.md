@@ -77,6 +77,16 @@ an authorized operator verify the identity and approve the role assignment.
 A signed-out visitor to an admin page is redirected to sign in and returns to
 the dashboard after authentication.
 
+### Admin operations and retired resale
+
+See [Admin operations and ownership transfers](ADMIN_OPERATIONS.md) for the
+current admin capabilities, rollout blockers, and handling of historical
+resale records. Public marketplace and payment routes were removed. Approve
+migration `0015_retire_resale_listings.sql` as part of the cutover; preserve
+and reconcile any unresolved transactions before turning off the old workflow.
+The checked-in CI deployment verifies the production migration ledger before
+deploying.
+
 ### Homepage cover
 
 Apply migration `0014_homepage_cover.sql` before publishing settings. In
@@ -120,7 +130,7 @@ Roll the Worker back to the recorded compatible version from Cloudflare deployme
 | PAYMENT | Approve public payment instructions and operator procedures. The storefront proof submission path is absent and its legacy approval write is disabled. Verify resale approval independently before accepting money. |
 | OWNERSHIP | Decide whether bearer claims permit gifts. Verify permitted claim and transfer workflows, role checks, and audit entries on approved data. |
 | NFC | **Blocked on hardware, reader, key custody, SDM verification, and physical QA.** Keep verified authenticity unavailable until cleared. |
-| RESALE | Approve payment instructions, shipping and payout procedures. Verify the seller, buyer, and admin flow before accepting production transactions. |
+| LEGACY RESALE | Marketplace retired. Reconcile existing transactions and payouts before rollout. Ownership transfers remain available. |
 | ADMIN | Verify named admin accounts, correct role assignments, least privilege, private document access, and audit review. |
 | PERFORMANCE | Check the deployed Worker and real mobile/catalog traffic, asset delivery, and private cache behavior. Local builds and dry runs provide no production timings. |
 | SECURITY | Verify production secrets and role assignments, aggregate abuse controls, private media isolation, session rollout, and monitoring. Confirm the canonical domain and HTTPS before sign-off. |

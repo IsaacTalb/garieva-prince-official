@@ -4,6 +4,9 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  getAdminOrder,
+  getAdminOrders,
+  hasDeliveryChallanStorage,
   getCurrentDeliveryChallan,
   getCustomerOrder,
   removeDeliveryChallan,
@@ -38,7 +41,7 @@ async function initializeSqlJs() {
   throw new TypeError("The SQL.js inline-WASM initializer is unavailable.");
 }
 
-async function createDatabase() {
+async function createDatabase({ legacy = false } = {}) {
   const SQL = await initializeSqlJs();
   const db = new SQL.Database();
   const migrationsDirectory = path.resolve("cloudflare", "migrations");
@@ -46,6 +49,7 @@ async function createDatabase() {
     .filter((name) => /^\d+.*\.sql$/.test(name))
     .sort();
   for (const migration of migrations) {
+    if (legacy && migration >= "0010") break;
     db.exec(await readFile(path.join(migrationsDirectory, migration), "utf8"));
   }
 
@@ -206,6 +210,19 @@ test("delivery challans are private, replaceable, removable, and audited", async
         AND action = 'delivery_challan_removed'
     `;
     assert.equal(removeAudit.action, "delivery_challan_removed");
+  } finally {
+    db.close();
+  }
+});
+
+test("administrators can read orders before the challan migration", async () => {
+  const { db, database } = await createDatabase({ legacy: true });
+  try {
+    assert.equal(await hasDeliveryChallanStorage(database), false);
+    const [order] = await getAdminOrders(database, false);
+    assert.equal(order.orderNumber, "GP-ORDER-1");
+    assert.equal(order.deliveryChallan, null);
+    assert.deepEqual(await getAdminOrder(database, "order-1", false), order);
   } finally {
     db.close();
   }

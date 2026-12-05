@@ -61,9 +61,24 @@ function parseOrder(row: Record<string, unknown>): OrderRecord {
   };
 }
 
+export async function hasDeliveryChallanStorage(database: OrderDatabase): Promise<boolean> {
+  const columns = await database`PRAGMA table_info(order_delivery_documents)`;
+  const names = new Set(columns.map((column) => column.name));
+  return names.has("status") && names.has("replaced_by");
+}
+
 export async function getAdminOrders(
   database: OrderDatabase,
+  challansAvailable = true,
 ): Promise<OrderRecord[]> {
+  if (!challansAvailable) {
+    const orders = await database`
+      SELECT id, order_number, customer_name, customer_email, customer_phone,
+             total_amount, status, payment_status, courier, tracking_number, created_at
+      FROM orders ORDER BY created_at DESC, id DESC LIMIT 100
+    `;
+    return orders.map(parseOrder);
+  }
   const rows = await database`
     SELECT order_row.id, order_row.order_number, order_row.customer_name,
            order_row.customer_email, order_row.customer_phone,
@@ -84,7 +99,16 @@ export async function getAdminOrders(
 export async function getAdminOrder(
   database: OrderDatabase,
   orderId: string,
+  challansAvailable = true,
 ): Promise<OrderRecord | null> {
+  if (!challansAvailable) {
+    const [order] = await database`
+      SELECT id, order_number, customer_name, customer_email, customer_phone,
+             total_amount, status, payment_status, courier, tracking_number, created_at
+      FROM orders WHERE id = ${orderId} LIMIT 1
+    `;
+    return order ? parseOrder(order) : null;
+  }
   const rows = await database`
     SELECT order_row.id, order_row.order_number, order_row.customer_name,
            order_row.customer_email, order_row.customer_phone,
