@@ -11,6 +11,7 @@ import {
   createRestockUnsubscribeToken,
   readRestockUnsubscribeToken,
 } from "../src/lib/restock/unsubscribe-token";
+import { createSubscriptionUsingDatabase } from "../src/lib/db/d1/create_restock_subscription";
 
 type SQLiteValue = string | number | null | Uint8Array;
 type SQLiteStatement = {
@@ -171,6 +172,17 @@ test("restock migration scopes subscriptions and queues stock transitions", asyn
     execute("UPDATE products SET stock = 5 WHERE id = ?", "product-1");
     execute("UPDATE product_variants SET stock = 4 WHERE id = ?", "variant-3");
 
+    addProduct(execute, "product-4");
+    execute(
+      `INSERT INTO product_variants (id, product_id, size, stock, is_active)
+       VALUES (?, ?, ?, 0, 0)`,
+      "variant-4",
+      "product-4",
+      "S",
+    );
+    addSubscription(execute, { id: "sub-4", productId: "product-4", variantId: "variant-4" });
+    execute("UPDATE product_variants SET stock = 4 WHERE id = ?", "variant-4");
+
     const jobs = execute(
       `SELECT product_id, variant_label FROM restock_notification_jobs
        ORDER BY product_id`,
@@ -178,6 +190,49 @@ test("restock migration scopes subscriptions and queues stock transitions", asyn
     assert.equal(jobs.length, 2);
     assert.equal(jobs[0].product_id, "product-1");
     assert.equal(jobs[1].variant_label, "Black / Size L");
+  } finally {
+    close();
+  }
+});
+
+test("archived variants reject new restock subscriptions and do not enqueue notifications", async () => {
+  const { close, database, execute } = await createDatabase();
+  try {
+    addProduct(execute, "product-archived");
+    execute(
+      `INSERT INTO product_variants (id, product_id, size, stock, is_active)
+       VALUES (?, ?, ?, 0, 0)`,
+      "variant-archived",
+      "product-archived",
+      "M",
+    );
+    assert.equal(await createSubscriptionUsingDatabase(database, {
+      productId: "product-archived",
+      variantId: "variant-archived",
+      email: "archived@example.test",
+    }), null);
+    execute(
+      `INSERT INTO restock_subscriptions (id,product_id,variant_id,variant_key,email,email_key)
+       VALUES (?,?,?,?,?,?)`,
+      "sub-archived", "product-archived", "variant-archived", "variant-archived",
+      "archived@example.test", "archived@example.test",
+    );
+    execute("UPDATE product_variants SET stock = 2 WHERE id = ?", "variant-archived");
+    const jobs = execute("SELECT id FROM restock_notification_jobs WHERE variant_id='variant-archived'");
+    assert.equal(jobs.length, 0);
+
+    addProduct(execute, "product-queued");
+    execute(
+      `INSERT INTO product_variants (id,product_id,size,stock) VALUES (?,?,?,0)`,
+      "variant-queued", "product-queued", "L",
+    );
+    addSubscription(execute, { id: "sub-queued", productId: "product-queued", variantId: "variant-queued" });
+    execute("UPDATE product_variants SET stock=1 WHERE id='variant-queued'");
+    execute("UPDATE product_variants SET is_active=0 WHERE id='variant-queued'");
+    assert.equal(
+      execute("SELECT status FROM restock_notification_jobs WHERE variant_id='variant-queued'")[0].status,
+      "cancelled",
+    );
   } finally {
     close();
   }

@@ -1,10 +1,11 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CatalogEditor } from "@/components/admin/catalog-editor";
+import { CatalogRecordTable } from "@/components/admin/catalog-record-table";
 import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
 import { CatalogOperationForm } from "@/components/admin/catalog-operation-form";
+import { EmptyState } from "@/components/shared/empty-state";
 import { PageIntro } from "@/components/shared/page-intro";
 import { adminSections, getAdminSectionRecords, type AdminSection } from "@/lib/admin/operations";
 
@@ -36,38 +37,27 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
         <p>{key === "transfers" ? "Review transfers and their recorded audit history." : "Review up to 100 records."}</p>
       </PageIntro>
       <section className="page-content">
-        {createAction && records !== null && <CatalogEditor action={createAction} table={campaign} products={options} />}
-        {key === "categories" && records !== null && <CatalogOperationForm action="create_category" />}
-        {records === null ? <p>{title} storage has not been set up on this database.</p> :
-          records.length === 0 ? <p>No records yet.</p> :
-          <div className="admin-record-table">
-            <table>
-              <caption className="sr-only">{title}</caption>
-              <thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}
-                {key === "payments" && <th scope="col">Order</th>}
-                {key === "transfers" && <th scope="col">History</th>}
-                {stockAction && <th scope="col">Adjust stock</th>}
-                {editAction && <th scope="col">Manage</th>}</tr></thead>
-              <tbody>
-                {records.map(({ id, ...record }) => (
-                  <tr key={String(id)}>
-                    {Object.entries(record).slice(0, columns.length).map(([field, value]) => (
-                      <td key={field}>{value === null || value === "" ? "—" : String(value)}</td>
-                    ))}
-                    {stockAction && <td><CatalogOperationForm action={stockAction} id={String(id)} stock={Number(record.stock)} /></td>}
-                    {editAction && <td>
-                      {(editAction !== "revoke_role" || record.role !== "super_admin") &&
-                        <CatalogEditor action={editAction} table={campaign} record={{ id, ...record }} />}
-                      {key === "inventory" && Number(record.stock) === 0 && <CatalogEditor action="delete_variant" record={{ id }} />}
-                      {campaign && <CatalogEditor action="assignment" table={campaign} record={{ id }} products={options} />}
-                    </td>}
-                    {key === "payments" && <td><Link className="text-link" href={`/admin/orders/${encodeURIComponent(String(id))}`}>Review payment</Link></td>}
-                    {key === "transfers" && <td><Link className="text-link" href={`/admin/transfers/${encodeURIComponent(String(id))}`}>View audit</Link></td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {createAction && records !== null &&
+          <div className="admin-catalog-primary-action">
+            <CatalogEditor action={createAction} table={campaign} products={options} />
           </div>}
+        {key === "categories" && records !== null &&
+          <div className="admin-catalog-primary-action"><CatalogOperationForm action="create_category" /></div>}
+        {records === null ? (
+          <EmptyState title={`${title} storage is unavailable.`} description="Apply the required database migration before managing these records." />
+        ) : records.length === 0 ? (
+          <EmptyState title={`No ${title.toLowerCase()} yet.`} description={createAction || key === "categories" ? "Use the action above to create the first record." : "Records will appear here when available."} />
+        ) : (
+          <CatalogRecordTable
+            section={key}
+            columns={columns}
+            records={records}
+            stockAction={stockAction}
+            editAction={editAction}
+            campaign={campaign}
+            products={options}
+          />
+        )}
       </section>
     </>
   );

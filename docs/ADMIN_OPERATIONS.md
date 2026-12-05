@@ -1,5 +1,34 @@
 # Admin operations and ownership transfers
 
+## Admin screen capability matrix
+
+This matrix describes controls exposed by the admin UI; unconnected repository
+helpers and retired routes are not counted as screen capabilities. Catalog
+lists show at most 100 records. Writes in the catalog and inventory screens
+require an administrator session and record an audit event. Admin role grants
+and revocations additionally require a super admin.
+
+| Screen | View | Create | Edit | Archive / hide | Safe delete |
+| --- | --- | --- | --- | --- | --- |
+| Dashboard | Foundation status and links to Orders, Transfers, and Website Settings | No | No | No | No |
+| Categories | Name, slug, visibility | Name and slug | Name, slug, visibility | Hide or restore with visibility | No delete control |
+| Collections | Name, slug, status | Create a draft or published collection; assign products | Metadata, status, product assignments | Draft or archive; archived collections are not public | No delete control |
+| New Drops | Name, status, UTC opening time | Create a draft or published drop; assign products | Metadata, supported status, opening time, product assignments | Draft or archive; archived drops are not public | No delete control |
+| Products | Name, slug, price, stock, visibility | Name, slug, description, price | Same fields | Hide or restore with visibility | No delete control |
+| Inventory | Product, variant, stock, visibility | Variant size, color, price | Variant details and visibility; adjust product or variant stock separately | Hide or restore a variant without removing order or garment references | An unused variant only, when stock is zero and no order item, garment, restock subscription, cart, or audit row references it |
+| NFC inventory | Registered garments, tag readiness, and provisioning state | No; physical item registration is not available here | No; provisioning is a hardware-dependent scaffold | No | No |
+| Orders | Order, customer, payment, delivery, and challan details | No | Payment review, cancellation of an unpaid order, courier/tracking, and delivery challan | Cancellation is not an archive; it releases reserved stock | No order deletion; a delivery challan can be explicitly removed |
+| Customers | Up to 100 customers with orders, name, email, and verification state | No | No | No | No |
+| Payments | Up to 100 payments and links to order review | No | Approve after matching bank amount, note, and unique transaction ID; retry failed confirmation email | Cancel only while unpaid through order review | No |
+| Transfers | Up to 100 transfers and their audit histories | No; customers initiate transfers | No admin edit | No | No |
+| Website Settings | Current homepage cover mode and values | No separate setting record | Update the homepage cover | Switch cover mode; no record archive | No |
+| Admins | Up to 100 admin accounts and roles | Grant admin or manager to a verified existing account (super admin only) | No in-place role edit | Revoke admin or manager access (super admin only) | No |
+| Users | Up to 100 user records | No; users self-register | No | No | No |
+
+Search is available on the catalog, inventory, and related record tables. The
+catalog tables filter by visibility, stock, or campaign status. Search and
+filters apply to the currently loaded 100-record window.
+
 ## Available with this release
 
 | Area | What admins can do |
@@ -54,8 +83,9 @@ ORDER BY created_at, id;
 Stop new resale orders during cutover, reconcile any returned orders and
 payouts with the responsible operator, and preserve their records. Review
 migration `0016_catalog_publishing.sql` before deploying the Collections and
-Drops editors. If these tables were created manually, compare their schemas
-before applying the migration.
+Drops editors. Review migration `0019_variant_visibility.sql` before deploying
+variant visibility controls. If these tables were created manually, compare
+their schemas before applying the migrations.
 
 ## MMQR checkout
 
@@ -94,8 +124,11 @@ record retention.
 
 ## Remaining work
 
-- Category hierarchy editing, product media management, bulk edits, and
-  broader create/edit operations for customer records remain unfinished.
+- Category hierarchy/description editing and product media management are not
+  exposed in the dashboard. Inventory stock changes are individual; bulk
+  edits/imports are not available. Customers and Users remain review-only.
+- The Dashboard is a foundation status page rather than an operational metrics
+  dashboard. NFC provisioning remains a hardware-dependent scaffold.
 - Verify the actual merchant QR, bank reconciliation and real email
   delivery before enabling production checkout. GP verifies payment in the
   dashboard after comparing it with the bank statement. There is no direct

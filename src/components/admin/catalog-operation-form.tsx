@@ -8,6 +8,7 @@ type Props = { action: "create_category" } | { action: "product_stock" | "varian
 export function CatalogOperationForm(props: Props) {
   const router = useRouter();
   const [message, setMessage] = useState("");
+  const [messageIsError, setMessageIsError] = useState(false);
   const [pending, setPending] = useState(false);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -18,6 +19,7 @@ export function CatalogOperationForm(props: Props) {
       : { action: props.action, id: props.id, stock: Number(form.get("stock")) };
     const element = event.currentTarget;
     setMessage("");
+    setMessageIsError(false);
     setPending(true);
     try {
       const response = await fetch("/api/admin/operations", {
@@ -25,9 +27,12 @@ export function CatalogOperationForm(props: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const result = await response.json();
+      const result: unknown = await response.json().catch(() => null);
       if (!response.ok) {
-        setMessage(result.error ?? "Could not save.");
+        const error = result && typeof result === "object" && "error" in result && typeof result.error === "string"
+          ? result.error : "Could not save.";
+        setMessage(error);
+        setMessageIsError(true);
         return;
       }
       if (props.action === "create_category") element.reset();
@@ -35,6 +40,7 @@ export function CatalogOperationForm(props: Props) {
       router.refresh();
     } catch {
       setMessage("Could not save. Please try again.");
+      setMessageIsError(true);
     } finally {
       setPending(false);
     }
@@ -50,10 +56,10 @@ export function CatalogOperationForm(props: Props) {
       ) : (
         <label>Quantity <input key={props.stock} name="stock" type="number" required min={0} max={1000000} defaultValue={props.stock} /></label>
       )}
-      <button className="outline-button" disabled={pending} type="submit">
+      <button className={props.action === "create_category" ? "primary-link" : "outline-button"} disabled={pending} type="submit">
         {props.action === "create_category" ? "Add category" : "Update stock"}
       </button>
-      {message && <span role="status">{message}</span>}
+      {message && <p role={messageIsError ? "alert" : "status"} aria-live="polite" className="form-message">{message}</p>}
     </form>
   );
 }

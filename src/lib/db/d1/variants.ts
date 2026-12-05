@@ -73,7 +73,7 @@ export async function getVariantsByProductSlug(slug: string): Promise<Variant[]>
       pv.id as variant_id, pv.size, pv.color_name, pv.color_hex, pv.stock as variant_stock, pv.price as variant_price
     FROM products p
     JOIN product_variants pv ON p.id = pv.product_id
-    WHERE p.slug = ${slug} AND p.deleted_at IS NULL
+    WHERE p.slug = ${slug} AND p.deleted_at IS NULL AND pv.is_active = 1
     ORDER BY pv.created_at DESC
   `;
   
@@ -243,7 +243,7 @@ function parseVariant(row: Record<string, unknown>): Variant {
 export async function getActiveVariants(productId: string): Promise<Variant[]> {
   const db = getDatabase();
   
-  const rows = await db`SELECT * FROM product_variants WHERE product_id = ${productId}`;
+  const rows = await db`SELECT * FROM product_variants WHERE product_id = ${productId} AND is_active = 1`;
   
   return rows.map(parseVariant);
 }

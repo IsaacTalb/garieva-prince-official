@@ -7,8 +7,8 @@ export const adminSections = {
   categories: { title: "Categories", columns: ["Name", "Slug", "Visibility"], table: "categories" },
   collections: { title: "Collections", columns: ["Name", "Slug", "Status"], table: "collections" },
   drops: { title: "New Drops", columns: ["Name", "Status", "Opens"], table: "drops" },
-  products: { title: "Products", columns: ["Name", "Slug", "Price (MMK)", "Stock"], table: "products" },
-  inventory: { title: "Inventory", columns: ["Product", "Variant", "Stock"], table: "product_variants" },
+  products: { title: "Products", columns: ["Name", "Slug", "Price (MMK)", "Stock", "Visibility"], table: "products" },
+  inventory: { title: "Inventory", columns: ["Product", "Variant", "Stock", "Visibility"], table: "product_variants" },
   customers: { title: "Customers", columns: ["Name", "Email", "Verified at"], table: "users" },
   payments: { title: "Payments", columns: ["Order", "Method", "Amount (MMK)", "Status"], table: "payments" },
   admins: { title: "Admins", columns: ["Email", "Role"], table: "admins" },
@@ -29,9 +29,11 @@ export async function getAdminSectionRecords(db: AdminDatabase, section: AdminSe
     case "categories": return db`SELECT id, name, slug, CASE is_active WHEN 1 THEN 'Active' ELSE 'Hidden' END AS visibility, is_active FROM categories ORDER BY sort_order, name LIMIT 100`;
     case "collections": return db`SELECT id, name, slug, status, description FROM collections WHERE deleted_at IS NULL ORDER BY name LIMIT 100`;
     case "drops": return db`SELECT id, name, status, opens_at, slug, description FROM drops WHERE deleted_at IS NULL ORDER BY opens_at DESC LIMIT 100`;
-    case "products": return db`SELECT id, name, slug, price, stock, description, is_active FROM products ORDER BY created_at DESC LIMIT 100`;
+    case "products": return db`SELECT id, name, slug, price, stock, CASE is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility, description, is_active FROM products ORDER BY created_at DESC LIMIT 100`;
     case "inventory": return db`
-      SELECT variant.id, product.name, trim(COALESCE(variant.color_name, '') || ' ' || COALESCE(variant.size, '')) AS variant, variant.stock, variant.product_id, variant.size, variant.color_name, variant.price
+      SELECT variant.id, product.name, trim(COALESCE(variant.color_name, '') || ' ' || COALESCE(variant.size, '')) AS variant,
+             variant.stock, CASE variant.is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility,
+             variant.is_active, variant.product_id, variant.size, variant.color_name, variant.price
       FROM product_variants variant JOIN products product ON product.id = variant.product_id
       ORDER BY product.name, variant.size LIMIT 100
     `;

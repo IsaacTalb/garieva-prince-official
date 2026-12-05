@@ -401,14 +401,41 @@ dialog::backdrop { background: #00000055; backdrop-filter: blur(3px); }
 .homepage-cover-form { max-width: 660px; }
 .homepage-cover-form fieldset { display: grid; gap: 18px; padding: 0; margin: 0; border: 0; min-width: 0; }
 
+.admin-catalog-primary-action { margin-bottom: 20px; }
+.admin-catalog-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
+.admin-catalog-filters label { display: grid; gap: 5px; min-width: min(100%, 240px); }
+.admin-catalog-filters input, .admin-catalog-filters select { min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.admin-catalog-count { margin: 0 0 10px auto; color: var(--muted); font-size: 13px; }
+.admin-catalog-empty { display: grid; justify-items: start; gap: 8px; }
 .admin-record-table { overflow: auto; }
 .admin-record-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.admin-record-table th { white-space: nowrap; }
 .admin-record-table th, .admin-record-table td { padding: 12px; border-bottom: 1px solid var(--line); }
 .admin-record-table th { background: #f5f5f5; }
 .admin-operation-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-block: 8px; }
-.admin-operation-form label { display: grid; gap: 4px; }
-.admin-operation-form input { padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); }
+.admin-operation-form label { display: grid; flex: 1 1 160px; gap: 4px; }
+.admin-operation-form input, .admin-operation-form select, .admin-operation-form textarea { width: 100%; min-height: 40px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); }
 .admin-operation-form input[type="number"] { width: 8ch; }
+.admin-operation-form input[type="checkbox"] { width: auto; min-height: auto; }
+.admin-catalog-editor summary { cursor: pointer; list-style: none; }
+.admin-catalog-editor summary::-webkit-details-marker { display: none; }
+.admin-catalog-editor.is-create { display: inline-block; }
+.admin-record-actions { display: grid; justify-items: start; gap: 8px; }
+
+@media (max-width:767px) {
+  .admin-catalog-filters { display: grid; grid-template-columns: 1fr; align-items: stretch; }
+  .admin-catalog-filters label { min-width: 0; }
+  .admin-catalog-count { margin: 0; }
+  .admin-record-table { overflow: visible; }
+  .admin-record-table table, .admin-record-table tbody, .admin-record-table tr, .admin-record-table td { display: block; width: 100%; }
+  .admin-record-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .admin-record-table tr { margin-bottom: 12px; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+  .admin-record-table td { display: grid; grid-template-columns: minmax(90px, .65fr) minmax(0, 1.35fr); gap: 10px; align-items: start; padding: 10px 0; overflow-wrap: anywhere; }
+  .admin-record-table td::before { content: attr(data-label); color: var(--muted); font-weight: 600; }
+  .admin-record-table td > *, .admin-record-table td .admin-operation-form { min-width: 0; }
+  .admin-operation-form { display: grid; align-items: stretch; }
+  .admin-operation-form input[type="number"] { width: 100%; }
+}
 
 .checkout-form { display: grid; gap: 12px; align-content: start; justify-items: start; }
 .checkout-form label { display: grid; gap: 5px; width: 100%; max-width: 520px; }

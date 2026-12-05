@@ -31,10 +31,10 @@ export async function POST(request: Request) {
         },
         {
           query: `
-            INSERT INTO audit_logs (id, actor_user_id, entity_type, entity_id, action)
-            SELECT ?, ?, 'category', id, 'category_created' FROM categories WHERE id = ?
+            INSERT INTO audit_logs (id, actor_user_id, entity_type, entity_id, action, after_json)
+            SELECT ?, ?, 'category', id, 'category_created', ? FROM categories WHERE id = ?
           `,
-          params: [crypto.randomUUID(), admin.id, categoryId],
+          params: [crypto.randomUUID(), admin.id, JSON.stringify({ name: input.name, slug: input.slug }), categoryId],
         },
       ]);
       if (!created) return Response.json({ error: "That category slug already exists." }, { status: 409 });
