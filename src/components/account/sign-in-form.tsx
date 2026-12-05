@@ -6,9 +6,12 @@ import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PASSWORD_SETUP_REQUIRED } fro
 
 type Mode = "sign_in" | "sign_up" | "reset" | "email_code" | "email_signup";
 
-export function SignInForm({ destination }: { destination: "/admin" | "/account" }) {
+export function SignInForm({ destination, passwordReady }: {
+  destination: "/admin" | "/account";
+  passwordReady: boolean | null;
+}) {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>("sign_in");
+  const [mode, setMode] = useState<Mode>(passwordReady === false ? "email_code" : "sign_in");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -17,7 +20,7 @@ export function SignInForm({ destination }: { destination: "/admin" | "/account"
   const [codeSent, setCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [passwordUnavailable, setPasswordUnavailable] = useState(false);
+  const [passwordUnavailable, setPasswordUnavailable] = useState(passwordReady === false);
   const isSignup = mode === "sign_up";
   const isEmailSignup = mode === "email_signup";
 
@@ -58,7 +61,7 @@ export function SignInForm({ destination }: { destination: "/admin" | "/account"
       });
       const result = await response.json();
       if (!response.ok) {
-        setPasswordUnavailable(result.code === PASSWORD_SETUP_REQUIRED);
+        if (result.code === PASSWORD_SETUP_REQUIRED) setPasswordUnavailable(true);
         setMessage(result.error ?? "Please try again.");
         return;
       }
@@ -90,9 +93,12 @@ export function SignInForm({ destination }: { destination: "/admin" | "/account"
       <div className="gp-auth-brand" aria-label="Garieva Prince">GP</div>
       <h1>{heading}</h1>
       <div className="gp-auth-modes" aria-label="Account options">
-        <button type="button" aria-pressed={mode === "sign_in"} onClick={() => switchMode("sign_in")} disabled={busy}>Sign in</button>
-        <button type="button" aria-pressed={isSignup || isEmailSignup} onClick={() => switchMode("sign_up")} disabled={busy}>Sign up</button>
+        <button type="button" aria-pressed={mode === "sign_in" || mode === "email_code"} onClick={() => switchMode(passwordUnavailable ? "email_code" : "sign_in")} disabled={busy}>Sign in</button>
+        <button type="button" aria-pressed={isSignup || isEmailSignup} onClick={() => switchMode(passwordUnavailable ? "email_signup" : "sign_up")} disabled={busy}>Sign up</button>
       </div>
+      {passwordUnavailable && (mode === "email_code" || isEmailSignup) && (
+        <p className="form-hint">Password sign-in and reset are unavailable on this site right now. You can continue with an email code.</p>
+      )}
       <form onSubmit={submit}>
         {isSignup && !codeSent && (
           <label>
