@@ -4,6 +4,8 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { catalogAdminInput, saveCatalogOperation } from "../src/lib/admin/catalog-management";
+import { getAdminDashboardMetrics } from "../src/lib/admin/dashboard";
+import { getAdminSectionRecords } from "../src/lib/admin/operations";
 
 type SQLiteValue = string | number | null | Uint8Array;
 type SQLiteStatement = {
@@ -172,6 +174,49 @@ test("admin role grants remain restricted to super-admin actors", async () => {
     assert.equal(await saveCatalogOperation(database, "ordinary-user", input), false);
     assert.equal(await saveCatalogOperation(database, "super-user", input), true);
     assert.equal(query("SELECT role FROM admins WHERE user_id='target-1'")[0].role, "manager");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("admin overview distinguishes missing catalog tables from empty tables", async () => {
+  const initializeSqlJs = typeof sqlModule === "function" ? sqlModule : sqlModule.default;
+  if (!initializeSqlJs) throw new TypeError("The SQL.js inline-WASM initializer is unavailable.");
+  const SQL = await initializeSqlJs();
+  const sqlite = new SQL.Database();
+  try {
+    sqlite.exec(`
+      CREATE TABLE products (is_active INTEGER NOT NULL, stock INTEGER NOT NULL);
+      INSERT INTO products (is_active, stock) VALUES (1, 4), (0, 3);
+      CREATE TABLE product_variants (stock INTEGER NOT NULL);
+    `);
+    const database = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.reduce(
+        (text, part, index) => text + (index ? "?" : "") + part,
+        "",
+      );
+      const statement = sqlite.prepare(sql);
+      statement.bind(values as SQLiteValue[]);
+      const rows: Record<string, SQLiteValue | undefined>[] = [];
+      try {
+        while (statement.step()) rows.push(statement.getAsObject());
+      } finally {
+        statement.free();
+      }
+      return rows;
+    };
+
+    const metrics = await getAdminDashboardMetrics(database);
+    assert.deepEqual(metrics.products, {
+      available: true,
+      total: 2,
+      visible: 1,
+    });
+    assert.equal(metrics.collections.available, false);
+    assert.equal(metrics.drops.available, false);
+    assert.equal(metrics.inventory.available, false);
+    assert.equal(await getAdminSectionRecords(database, "inventory"), null);
+    assert.equal(await getAdminSectionRecords(database, "collections"), null);
   } finally {
     sqlite.close();
   }

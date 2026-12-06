@@ -1,0 +1,110 @@
+import "server-only";
+
+type DashboardDatabase = (
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>;
+
+type CountRow = Record<string, unknown> | undefined;
+
+export type AdminDashboardMetrics = {
+  products: { available: boolean; total: number; visible: number };
+  inventory: { available: boolean; total: number; lowStock: number };
+  collections: { available: boolean; total: number; published: number };
+  drops: { available: boolean; total: number; upcoming: number };
+  orders: { available: boolean; total: number; awaitingPayment: number };
+  customers: { available: boolean; total: number };
+};
+
+function count(row: CountRow, key: string) {
+  const value = Number(row?.[key] ?? 0);
+  return Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+export async function getAdminDashboardMetrics(
+  db: DashboardDatabase,
+): Promise<AdminDashboardMetrics> {
+  const availableRows = await db`
+    SELECT name FROM sqlite_master
+    WHERE type = 'table'
+      AND name IN (
+        'products', 'product_variants', 'collections', 'drops', 'orders', 'users'
+      )
+  `;
+  const available = new Set(availableRows.map((row) => String(row.name)));
+  const variantColumns = available.has("product_variants")
+    ? await db`PRAGMA table_info(product_variants)`
+    : [];
+  const inventoryReady = variantColumns.some((column) => column.name === "is_active");
+
+  const [
+    productRows,
+    inventoryRows,
+    collectionRows,
+    dropRows,
+    orderRows,
+    customerRows,
+  ] = await Promise.all([
+    available.has("products")
+      ? db`SELECT COUNT(*) AS total,
+          SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS visible
+        FROM products`
+      : Promise.resolve([]),
+    inventoryReady
+      ? db`SELECT COUNT(*) AS total,
+          SUM(CASE WHEN is_active = 1 AND stock <= 2 THEN 1 ELSE 0 END) AS low_stock
+        FROM product_variants`
+      : Promise.resolve([]),
+    available.has("collections")
+      ? db`SELECT COUNT(*) AS total,
+          SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) AS published
+        FROM collections WHERE deleted_at IS NULL`
+      : Promise.resolve([]),
+    available.has("drops")
+      ? db`SELECT COUNT(*) AS total,
+          SUM(CASE WHEN status IN ('scheduled', 'active') THEN 1 ELSE 0 END) AS upcoming
+        FROM drops WHERE deleted_at IS NULL`
+      : Promise.resolve([]),
+    available.has("orders")
+      ? db`SELECT COUNT(*) AS total,
+          SUM(CASE WHEN payment_status = 'pending' AND status != 'cancelled' THEN 1 ELSE 0 END) AS awaiting_payment
+        FROM orders`
+      : Promise.resolve([]),
+    available.has("users") && available.has("orders")
+      ? db`SELECT COUNT(*) AS total FROM users
+        WHERE EXISTS (SELECT 1 FROM orders WHERE orders.user_id = users.id)`
+      : Promise.resolve([]),
+  ]);
+
+  return {
+    products: {
+      available: available.has("products"),
+      total: count(productRows[0], "total"),
+      visible: count(productRows[0], "visible"),
+    },
+    inventory: {
+      available: inventoryReady,
+      total: count(inventoryRows[0], "total"),
+      lowStock: count(inventoryRows[0], "low_stock"),
+    },
+    collections: {
+      available: available.has("collections"),
+      total: count(collectionRows[0], "total"),
+      published: count(collectionRows[0], "published"),
+    },
+    drops: {
+      available: available.has("drops"),
+      total: count(dropRows[0], "total"),
+      upcoming: count(dropRows[0], "upcoming"),
+    },
+    orders: {
+      available: available.has("orders"),
+      total: count(orderRows[0], "total"),
+      awaitingPayment: count(orderRows[0], "awaiting_payment"),
+    },
+    customers: {
+      available: available.has("users") && available.has("orders"),
+      total: count(customerRows[0], "total"),
+    },
+  };
+}

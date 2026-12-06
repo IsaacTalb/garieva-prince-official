@@ -44,7 +44,16 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
         {key === "categories" && records !== null &&
           <div className="admin-catalog-primary-action"><CatalogOperationForm action="create_category" /></div>}
         {records === null ? (
-          <EmptyState title={`${title} storage is unavailable.`} description="Apply the required database migration before managing these records." />
+          <EmptyState
+            title={`${title} storage is unavailable.`}
+            description={
+              campaign
+                ? "The collection and drop tables are missing. Review migration 0016 against the production D1 migration ledger and schema before applying any migration."
+                : key === "inventory"
+                  ? "Variant visibility is unavailable. Review migration 0019 and confirm the D1 schema before applying any migration."
+                  : "The required table is missing from this database. Review the D1 migration ledger and schema before applying migrations."
+            }
+          />
         ) : records.length === 0 ? (
           <EmptyState title={`No ${title.toLowerCase()} yet.`} description={createAction || key === "categories" ? "Use the action above to create the first record." : "Records will appear here when available."} />
         ) : (
