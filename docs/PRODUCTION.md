@@ -1,13 +1,13 @@
 # Garieva Prince production runbook
 
-Phase 18 verified the release locally against the tree of `main` at `c8671e9`, including the merged Phase 17 changes. Live readiness is blocked on the production checks below. No production deployment, migration, settings change, email, or data write was performed.
+Phase 18 verified the release locally against the tree of `main` at `c8671e9`, including the merged Phase 17 changes. Live readiness is blocked on the production checks below. On 2026-12-06, the authorized production D1 migration batch `0008`–`0019` was applied and the ledger and schema were verified. No Worker deployment, settings change, email, or payment was performed.
 
 ## Release validation
 
 - Node.js 24.19.0 and npm 11.17.0. The project pins Node 24.19.0 and supports Node 22 or 24 for this procedure.
 - `npm ci`, typecheck, all 48 tests, Next.js production build, and OpenNext 1.19.0 build passed. Lint passed with 15 warnings and zero errors.
-- The production-config Wrangler 4.166.0 dry run passed. All 11 migration files applied to a fresh disposable local D1 database. These checks establish that the configuration bundles and the migration chain replays locally.
-- Production D1 was checked read-only on 2026-12-06. The migration ledger contains `0001_core.sql` through `0007_nfc_verification_events.sql` only, but the live schema already contains later objects such as `account_passwords`, `order_delivery_documents`, and `restock_subscriptions`. Meanwhile, the Collections/Drops tables and `product_variants.is_active` are absent. The ledger and schema therefore disagree; no production migration was applied.
+- The production-config Wrangler 4.166.0 dry run passed. All 19 migration files applied to a fresh disposable local D1 database.
+- Before the approved production migration on 2026-12-06, the D1 ledger contained only `0001_core.sql` through `0007_nfc_verification_events.sql`, while the live schema already contained later objects such as `account_passwords`, `order_delivery_documents`, and `restock_subscriptions`. The ledger and schema disagreed. After the reviewed and authorized migration batch, the ledger contains `0001`–`0019`; read-only checks confirmed ownership transfers, delivery-challan fields, homepage cover, collection/drop tables, product media, `product_variants.is_active`, and checkout/restock triggers.
 - Earlier user-reported checks reached Cloudflare hosting and the production D1 binding. Signup previously failed to send its verification code. Production Brevo delivery still needs a new authorized test. The earlier Windows Wrangler preview reported `ChunkLoadError`. Use Linux for comparable OpenNext checks.
 
 ## Worker and environment
@@ -48,14 +48,16 @@ npx --no-install wrangler d1 execute DB --env production --remote \
 
 Compare exact names in the response with `git ls-files 'cloudflare/migrations/*.sql'`. Repository files absent from a valid ledger are recorded as unapplied. If the ledger is absent, contains unexpected rows, or differs from the schema, stop and reconcile the database and deployment history. Wrangler 4.166.0 initializes the ledger during `d1 migrations list`, so use the SELECT for the read-only check. If SQL was applied manually, a missing ledger row alone cannot establish whether its schema changes exist.
 
-The 2026-12-06 production preflight found this exact ledger/schema mismatch.
-Do not run the pending migration batch until an operator has verified a current
-backup and reconciled each migration against the live schema and deployment
-history. In particular, verify whether migrations `0010`–`0012` were applied
-manually, then review the effects of `0011` and `0015` before repairing the
-ledger or applying later migrations. The Collections/Drops tables and the
-variant visibility column are currently absent, but their missing schema does
-not make the entire pending batch safe to apply.
+The 2026-12-06 production preflight found a ledger/schema mismatch. After the
+operator verified a current backup and reviewed the data effects, migrations
+`0008`–`0019` were applied through Wrangler. The full ledger and the
+Collections/Drops tables, delivery-challan fields, and variant-visibility
+column were verified afterward. For future changes, do not apply a batch when
+the ledger and schema disagree; reconcile the live schema and deployment
+history first. Migration `0011` rebuilds and deduplicates restock subscriptions,
+and migration `0015` updates retired resale records and writes audit rows.
+Migration `0018` expires active claim codes past their expiry and invalidates
+duplicate active codes to maintain the unique active-code constraint.
 
 The first 11 migration files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. The later account update adds the password credential table in `0012` and the product media table used by account resale in `0013`. Verify both tables against the production ledger and actual schema before deploying that update. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
 
@@ -89,18 +91,18 @@ the dashboard after authentication.
 
 See [Admin operations and ownership transfers](ADMIN_OPERATIONS.md) for the
 current admin capabilities, rollout blockers, and handling of historical
-resale records. Public marketplace and payment routes were removed. Approve
-migration `0015_retire_resale_listings.sql` as part of the cutover; preserve
-and reconcile any unresolved transactions before turning off the old workflow.
-The checked-in CI deployment verifies the production migration ledger before
-deploying.
+resale records. Public marketplace and payment routes were removed. Migration
+`0015_retire_resale_listings.sql` was applied as part of the 2026-12-06
+cutover; preserve and reconcile any unresolved transactions before turning
+off the old workflow. The checked-in CI deployment verifies the production
+migration ledger before deploying.
 
 ### Homepage cover
 
-Apply migration `0014_homepage_cover.sql` before publishing settings. In
-**Admin → Website Settings**, choose Live Now, a Coming Soon countdown with a
-UTC launch time, or full-height brand media. The countdown switches to Live
-Now at zero. Live and media covers link to the collections page.
+Migration `0014_homepage_cover.sql` enables editing in **Admin → Website
+Settings**. Choose Live Now, a Coming Soon countdown with a UTC launch time,
+or full-height brand media. The countdown switches to Live Now at zero. Live
+and media covers link to the collections page.
 
 Use a public HTTPS URL from the approved R2 media domain or another trusted
 host. The editor accepts MP4, MOV, and GIF URLs. H.264 MP4 has the broadest
@@ -151,7 +153,7 @@ Roll the Worker back to the recorded compatible version from Cloudflare deployme
 | Area | Gate |
 | --- | --- |
 | AUTH | Verify live signup, password sign-in and reset, OTP consumption and compatibility sign-in, sessions, logout, and role denial. Plan for reauthentication after Phase 17 and review accounts created through the retired signup path if it was exposed. |
-| DATABASE | Record the production ledger and binding, approve any pending migrations, and rehearse restore. **Blocked on production access.** |
+| DATABASE | Production ledger `0001`–`0019` and required admin/catalog schema verified on 2026-12-06. Rehearse D1 restore before launch. |
 | R2 | Verify public reads and private isolation using approved test objects. **Live bucket access unverified.** |
 | EMAIL | Confirm Brevo sender authentication, OTP receipt, and restock delivery. **Production email unverified.** |
 | COMMERCE | Approve real product content, variants, stock, prices, and media. Catalog reads currently return image placeholders, and storefront cart and checkout are informational or empty states. Scope the launch accordingly. |
