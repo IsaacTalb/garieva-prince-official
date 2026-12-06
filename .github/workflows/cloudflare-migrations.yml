@@ -1,6 +1,9 @@
 name: Apply production D1 migrations
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       confirm_reviewed_migrations:
@@ -18,8 +21,9 @@ concurrency:
 
 jobs:
   migrate:
-    if: github.ref == 'refs/heads/main' && inputs.confirm_reviewed_migrations
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirm_reviewed_migrations)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: production
     env:
       WRANGLER_SEND_METRICS: 'false'
@@ -32,7 +36,49 @@ jobs:
       - run: npm ci
       - name: Rehearse repository migrations locally
         run: npx --no-install wrangler d1 migrations apply DB --local --persist-to "$RUNNER_TEMP/gp-d1"
-      - name: Apply reviewed migrations to production DB
+
+      - name: Identify unapplied production migrations
+        id: ledger
+        run: |
+          npx --no-install wrangler d1 execute DB --env production --remote \
+            --command 'SELECT name FROM d1_migrations ORDER BY id' --json > "$RUNNER_TEMP/gp-migrations.json"
+          node --input-type=module - "$RUNNER_TEMP/gp-migrations.json" <<'JS'
+          import { appendFileSync, readFileSync, readdirSync } from "node:fs";
+
+          const response = JSON.parse(readFileSync(process.argv[2], "utf8"));
+          const results = response[0]?.results;
+          if (!Array.isArray(results)) {
+            throw new Error("Production D1 migration ledger query returned an unexpected response.");
+          }
+
+          const files = readdirSync("cloudflare/migrations")
+            .filter((name) => /^\d+.*\.sql$/.test(name))
+            .sort();
+          const names = new Set(files);
+          const applied = new Set(results.map((row) => row.name));
+          const unexpected = [...applied].filter((name) => !names.has(name));
+          if (unexpected.length) {
+            throw new Error(`Production ledger contains migrations absent from this checkout: ${unexpected.join(", ")}`);
+          }
+
+          const pending = files.filter((name) => !applied.has(name));
+          if (pending.length) {
+            console.log("Unapplied production migrations:", pending.join(", "));
+          } else {
+            console.log("No unapplied migrations; production D1 will not be changed.");
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `pending=${pending.length ? "true" : "false"}\n`);
+          JS
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Skip production D1 apply when up to date
+        if: steps.ledger.outputs.pending != 'true'
+        run: echo "All checked-in migrations are already recorded in production D1."
+
+      - name: Apply pending migrations to production DB
+        if: steps.ledger.outputs.pending == 'true'
         run: npx --no-install wrangler d1 migrations apply DB --env production --remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -59,7 +59,7 @@ and migration `0015` updates retired resale records and writes audit rows.
 Migration `0018` expires active claim codes past their expiry and invalidates
 duplicate active codes to maintain the unique active-code constraint.
 
-The first 11 migration files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. The later account update adds the password credential table in `0012` and the product media table used by account resale in `0013`. Verify both tables against the production ledger and actual schema before deploying that update. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
+The first 11 migration files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. The later account update adds the password credential table in `0012` and the product media table used by account resale in `0013`. Both are recorded in the verified production ledger. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
 
 Before an approved change, record the active Worker version and UTC recovery point. Verify D1 Time Travel retention and record a bookmark using `wrangler d1 time-travel info DB --env production`. If your recovery plan uses SQL exports, export to restricted storage outside the checkout and verify restoration into a separate database. Exports contain application data.
 
@@ -111,19 +111,27 @@ visitors, paused playback, and browsers that cannot play the selected file.
 
 ### Applying migrations with GitHub Actions
 
-The deployment workflow checks the ledger and stops when migrations are
-pending. PR CI replays the migration directory on fresh local D1. Once the
-release is merged to `main`, the separate **Apply production D1 migrations**
-workflow can apply the reviewed batch to the production `DB` binding. Run
-it only after verifying the target, backing up D1, and reconciling the
-resale cutover. The GitHub production token needs permission to query and
-modify that D1 database. Re-run the read-only ledger check before deploying.
+PR CI replays the migration directory on fresh local D1. Every push to `main`
+runs **Apply production D1 migrations**: it compares checked-in migration
+filenames with the production `d1_migrations` ledger, applies only missing
+migrations, and skips the apply command when none are pending. It stops if the
+ledger contains names absent from the checkout or if the ledger query fails.
+Feature-branch pushes do not modify production D1. This workflow does not
+deploy the Worker; the separate Worker deployment remains manual and checks
+that no migrations are pending.
+
+The workflow uses the GitHub `production` environment, with
+`CLOUDFLARE_API_TOKEN` as a secret and `CLOUDFLARE_ACCOUNT_ID` as a variable.
+Configure the token for the intended production account and D1 permissions.
+If the environment requires reviewer approval, migration runs will pause
+until approved. Review migration contents and data effects before merging to
+`main`, and keep a current recovery plan. A manual workflow dispatch remains
+available on `main` but requires the explicit confirmation input.
 
 Running migration SQL in the dashboard without Wrangler does not update the
 ledger. If the physical schema and ledger differ, reconcile both before
-applying the remaining batch. Migration `0012` uses `IF NOT EXISTS`, so
-Wrangler can record it after a correct manual creation. Earlier non-idempotent
-migrations need individual review.
+applying migrations. Do not repair the ledger by hand just to make the
+workflow pass.
 
 The checkout introduced in `0017` requires the public merchant
 `CHECKOUT_MMQR_URL` Worker variable. See [MMQR checkout](ADMIN_OPERATIONS.md#mmqr-checkout)
@@ -140,7 +148,7 @@ for the required payment and delivery checks.
 
 1. **Read-only preflight.** Run the ledger SELECT above and record the exact pending files, confirm the currently active Worker version and binding targets, and verify configuration names in the dashboard. Obtain an authorized account session before running remote Wrangler checks.
 2. **Approve configuration and recovery.** Confirm the launch scope and change window. Approve any required Worker secret, binding, bucket, Brevo sender/DNS, or custom-domain changes. Confirm tested backups, the rollback version, and how to reconcile intervening orders or ownership writes.
-3. **Approve any migration separately.** After confirming the ledger and schema, reviewing pending files, and taking the backup, run `npx --no-install wrangler d1 migrations apply DB --env production --remote` only if pending files were verified and approved. Re-run the SELECT and verify the expected schema before deploying the Worker.
+3. **Migrations on `main`.** Review migration SQL and data effects before merge. A push to `main` runs the production migration workflow; it applies only files absent from the ledger and skips cleanly when all are recorded. Keep the GitHub production environment's approval rules aligned with the desired change control. Verify the ledger and expected schema before separately deploying the Worker.
 4. **Approve the Worker release separately.** From the approved `main` revision, run the protected **Deploy Cloudflare Worker** workflow with its production confirmation, or use `npm run deploy` from a clean, authenticated checkout. Use one release path. These operations publish the production Worker.
 5. **Approve live smoke effects separately.** Authorize the controlled Brevo OTP send, test accounts, private R2 upload, and any test order, stock change, or other production write before executing them. Verify the checklist below and stop the rollout if a launch gate fails.
 
