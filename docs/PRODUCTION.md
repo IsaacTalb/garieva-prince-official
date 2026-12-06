@@ -1,13 +1,13 @@
 # Garieva Prince production runbook
 
-Phase 18 verified the release locally against the tree of `main` at `c8671e9`, including the merged Phase 17 changes. Live readiness is blocked on the production checks below. No production deployment, migration, settings change, email, or data write was performed.
+Phase 18 verified the release locally against the tree of `main` at `c8671e9`, including the merged Phase 17 changes. Live readiness is blocked on the production checks below. On 2026-12-06, the authorized production D1 migration batch `0008`–`0019` was applied and the ledger and schema were verified. No Worker deployment, settings change, email, or payment was performed.
 
 ## Release validation
 
 - Node.js 24.19.0 and npm 11.17.0. The project pins Node 24.19.0 and supports Node 22 or 24 for this procedure.
 - `npm ci`, typecheck, all 48 tests, Next.js production build, and OpenNext 1.19.0 build passed. Lint passed with 15 warnings and zero errors.
-- The production-config Wrangler 4.166.0 dry run passed. All 11 migration files applied to a fresh disposable local D1 database. These checks establish that the configuration bundles and the migration chain replays locally.
-- Production migration status is **unverified**. Wrangler required Cloudflare authentication, and this workspace's proxy denied access to the Cloudflare API. No migration can be classified as pending or applied from these results.
+- The production-config Wrangler 4.166.0 dry run passed. All 19 migration files applied to a fresh disposable local D1 database.
+- Before the approved production migration on 2026-12-06, the D1 ledger contained only `0001_core.sql` through `0007_nfc_verification_events.sql`, while the live schema already contained later objects such as `account_passwords`, `order_delivery_documents`, and `restock_subscriptions`. The ledger and schema disagreed. After the reviewed and authorized migration batch, the ledger contains `0001`–`0019`; read-only checks confirmed ownership transfers, delivery-challan fields, homepage cover, collection/drop tables, product media, `product_variants.is_active`, and checkout/restock triggers.
 - Earlier user-reported checks reached Cloudflare hosting and the production D1 binding. Signup previously failed to send its verification code. Production Brevo delivery still needs a new authorized test. The earlier Windows Wrangler preview reported `ChunkLoadError`. Use Linux for comparable OpenNext checks.
 
 ## Worker and environment
@@ -48,7 +48,18 @@ npx --no-install wrangler d1 execute DB --env production --remote \
 
 Compare exact names in the response with `git ls-files 'cloudflare/migrations/*.sql'`. Repository files absent from a valid ledger are recorded as unapplied. If the ledger is absent, contains unexpected rows, or differs from the schema, stop and reconcile the database and deployment history. Wrangler 4.166.0 initializes the ledger during `d1 migrations list`, so use the SELECT for the read-only check. If SQL was applied manually, a missing ledger row alone cannot establish whether its schema changes exist.
 
-The first 11 migration files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. The later account update adds the password credential table in `0012` and the product media table used by account resale in `0013`. Verify both tables against the production ledger and actual schema before deploying that update. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
+The 2026-12-06 production preflight found a ledger/schema mismatch. After the
+operator verified a current backup and reviewed the data effects, migrations
+`0008`–`0019` were applied through Wrangler. The full ledger and the
+Collections/Drops tables, delivery-challan fields, and variant-visibility
+column were verified afterward. For future changes, do not apply a batch when
+the ledger and schema disagree; reconcile the live schema and deployment
+history first. Migration `0011` rebuilds and deduplicates restock subscriptions,
+and migration `0015` updates retired resale records and writes audit rows.
+Migration `0018` expires active claim codes past their expiry and invalidates
+duplicate active codes to maintain the unique active-code constraint.
+
+The first 11 migration files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. The later account update adds the password credential table in `0012` and the product media table used by account resale in `0013`. Both are recorded in the verified production ledger. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
 
 Before an approved change, record the active Worker version and UTC recovery point. Verify D1 Time Travel retention and record a bookmark using `wrangler d1 time-travel info DB --env production`. If your recovery plan uses SQL exports, export to restricted storage outside the checkout and verify restoration into a separate database. Exports contain application data.
 
@@ -80,18 +91,18 @@ the dashboard after authentication.
 
 See [Admin operations and ownership transfers](ADMIN_OPERATIONS.md) for the
 current admin capabilities, rollout blockers, and handling of historical
-resale records. Public marketplace and payment routes were removed. Approve
-migration `0015_retire_resale_listings.sql` as part of the cutover; preserve
-and reconcile any unresolved transactions before turning off the old workflow.
-The checked-in CI deployment verifies the production migration ledger before
-deploying.
+resale records. Public marketplace and payment routes were removed. Migration
+`0015_retire_resale_listings.sql` was applied as part of the 2026-12-06
+cutover; preserve and reconcile any unresolved transactions before turning
+off the old workflow. The checked-in CI deployment verifies the production
+migration ledger before deploying.
 
 ### Homepage cover
 
-Apply migration `0014_homepage_cover.sql` before publishing settings. In
-**Admin → Website Settings**, choose Live Now, a Coming Soon countdown with a
-UTC launch time, or full-height brand media. The countdown switches to Live
-Now at zero. Live and media covers link to the collections page.
+Migration `0014_homepage_cover.sql` enables editing in **Admin → Website
+Settings**. Choose Live Now, a Coming Soon countdown with a UTC launch time,
+or full-height brand media. The countdown switches to Live Now at zero. Live
+and media covers link to the collections page.
 
 Use a public HTTPS URL from the approved R2 media domain or another trusted
 host. The editor accepts MP4, MOV, and GIF URLs. H.264 MP4 has the broadest
@@ -100,19 +111,27 @@ visitors, paused playback, and browsers that cannot play the selected file.
 
 ### Applying migrations with GitHub Actions
 
-The deployment workflow checks the ledger and stops when migrations are
-pending. PR CI replays the migration directory on fresh local D1. Once the
-release is merged to `main`, the separate **Apply production D1 migrations**
-workflow can apply the reviewed batch to the production `DB` binding. Run
-it only after verifying the target, backing up D1, and reconciling the
-resale cutover. The GitHub production token needs permission to query and
-modify that D1 database. Re-run the read-only ledger check before deploying.
+PR CI replays the migration directory on fresh local D1. Every push to `main`
+runs **Apply production D1 migrations**: it compares checked-in migration
+filenames with the production `d1_migrations` ledger, applies only missing
+migrations, and skips the apply command when none are pending. It stops if the
+ledger contains names absent from the checkout or if the ledger query fails.
+Feature-branch pushes do not modify production D1. This workflow does not
+deploy the Worker; the separate Worker deployment remains manual and checks
+that no migrations are pending.
+
+The workflow uses the GitHub `production` environment, with
+`CLOUDFLARE_API_TOKEN` as a secret and `CLOUDFLARE_ACCOUNT_ID` as a variable.
+Configure the token for the intended production account and D1 permissions.
+If the environment requires reviewer approval, migration runs will pause
+until approved. Review migration contents and data effects before merging to
+`main`, and keep a current recovery plan. A manual workflow dispatch remains
+available on `main` but requires the explicit confirmation input.
 
 Running migration SQL in the dashboard without Wrangler does not update the
 ledger. If the physical schema and ledger differ, reconcile both before
-applying the remaining batch. Migration `0012` uses `IF NOT EXISTS`, so
-Wrangler can record it after a correct manual creation. Earlier non-idempotent
-migrations need individual review.
+applying migrations. Do not repair the ledger by hand just to make the
+workflow pass.
 
 The checkout introduced in `0017` requires the public merchant
 `CHECKOUT_MMQR_URL` Worker variable. See [MMQR checkout](ADMIN_OPERATIONS.md#mmqr-checkout)
@@ -129,7 +148,7 @@ for the required payment and delivery checks.
 
 1. **Read-only preflight.** Run the ledger SELECT above and record the exact pending files, confirm the currently active Worker version and binding targets, and verify configuration names in the dashboard. Obtain an authorized account session before running remote Wrangler checks.
 2. **Approve configuration and recovery.** Confirm the launch scope and change window. Approve any required Worker secret, binding, bucket, Brevo sender/DNS, or custom-domain changes. Confirm tested backups, the rollback version, and how to reconcile intervening orders or ownership writes.
-3. **Approve any migration separately.** After confirming the ledger and schema, reviewing pending files, and taking the backup, run `npx --no-install wrangler d1 migrations apply DB --env production --remote` only if pending files were verified and approved. Re-run the SELECT and verify the expected schema before deploying the Worker.
+3. **Migrations on `main`.** Review migration SQL and data effects before merge. A push to `main` runs the production migration workflow; it applies only files absent from the ledger and skips cleanly when all are recorded. Keep the GitHub production environment's approval rules aligned with the desired change control. Verify the ledger and expected schema before separately deploying the Worker.
 4. **Approve the Worker release separately.** From the approved `main` revision, run the protected **Deploy Cloudflare Worker** workflow with its production confirmation, or use `npm run deploy` from a clean, authenticated checkout. Use one release path. These operations publish the production Worker.
 5. **Approve live smoke effects separately.** Authorize the controlled Brevo OTP send, test accounts, private R2 upload, and any test order, stock change, or other production write before executing them. Verify the checklist below and stop the rollout if a launch gate fails.
 
@@ -142,7 +161,7 @@ Roll the Worker back to the recorded compatible version from Cloudflare deployme
 | Area | Gate |
 | --- | --- |
 | AUTH | Verify live signup, password sign-in and reset, OTP consumption and compatibility sign-in, sessions, logout, and role denial. Plan for reauthentication after Phase 17 and review accounts created through the retired signup path if it was exposed. |
-| DATABASE | Record the production ledger and binding, approve any pending migrations, and rehearse restore. **Blocked on production access.** |
+| DATABASE | Production ledger `0001`–`0019` and required admin/catalog schema verified on 2026-12-06. Rehearse D1 restore before launch. |
 | R2 | Verify public reads and private isolation using approved test objects. **Live bucket access unverified.** |
 | EMAIL | Confirm Brevo sender authentication, OTP receipt, and restock delivery. **Production email unverified.** |
 | COMMERCE | Approve real product content, variants, stock, prices, and media. Catalog reads currently return image placeholders, and storefront cart and checkout are informational or empty states. Scope the launch accordingly. |
