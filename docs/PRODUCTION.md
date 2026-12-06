@@ -7,7 +7,7 @@ Phase 18 verified the release locally against the tree of `main` at `c8671e9`, i
 - Node.js 24.19.0 and npm 11.17.0. The project pins Node 24.19.0 and supports Node 22 or 24 for this procedure.
 - `npm ci`, typecheck, all 48 tests, Next.js production build, and OpenNext 1.19.0 build passed. Lint passed with 15 warnings and zero errors.
 - The production-config Wrangler 4.166.0 dry run passed. All 11 migration files applied to a fresh disposable local D1 database. These checks establish that the configuration bundles and the migration chain replays locally.
-- Production migration status is **unverified**. Wrangler required Cloudflare authentication, and this workspace's proxy denied access to the Cloudflare API. No migration can be classified as pending or applied from these results.
+- Production D1 was checked read-only on 2026-12-06. The migration ledger contains `0001_core.sql` through `0007_nfc_verification_events.sql` only, but the live schema already contains later objects such as `account_passwords`, `order_delivery_documents`, and `restock_subscriptions`. Meanwhile, the Collections/Drops tables and `product_variants.is_active` are absent. The ledger and schema therefore disagree; no production migration was applied.
 - Earlier user-reported checks reached Cloudflare hosting and the production D1 binding. Signup previously failed to send its verification code. Production Brevo delivery still needs a new authorized test. The earlier Windows Wrangler preview reported `ChunkLoadError`. Use Linux for comparable OpenNext checks.
 
 ## Worker and environment
@@ -47,6 +47,15 @@ npx --no-install wrangler d1 execute DB --env production --remote \
 ```
 
 Compare exact names in the response with `git ls-files 'cloudflare/migrations/*.sql'`. Repository files absent from a valid ledger are recorded as unapplied. If the ledger is absent, contains unexpected rows, or differs from the schema, stop and reconcile the database and deployment history. Wrangler 4.166.0 initializes the ledger during `d1 migrations list`, so use the SELECT for the read-only check. If SQL was applied manually, a missing ledger row alone cannot establish whether its schema changes exist.
+
+The 2026-12-06 production preflight found this exact ledger/schema mismatch.
+Do not run the pending migration batch until an operator has verified a current
+backup and reconciled each migration against the live schema and deployment
+history. In particular, verify whether migrations `0010`–`0012` were applied
+manually, then review the effects of `0011` and `0015` before repairing the
+ledger or applying later migrations. The Collections/Drops tables and the
+variant visibility column are currently absent, but their missing schema does
+not make the entire pending batch safe to apply.
 
 The first 11 migration files cover core tables, categories, cart, coupons, claim codes, payment approval metadata, NFC replay records, transfers, resale, delivery challans, and restock. The later account update adds the password credential table in `0012` and the product media table used by account resale in `0013`. Verify both tables against the production ledger and actual schema before deploying that update. Migration `0011_restock_notifications.sql` replaces and deduplicates the subscriptions table and creates the outbox and stock triggers. Review its effect on existing records before rollout.
 

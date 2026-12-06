@@ -1,15 +1,156 @@
 import { PageIntro } from "@/components/shared/page-intro";
 import { isPasswordStorageReady } from "@/lib/auth/password-accounts";
-import { FoundationStatus } from "@/components/admin/foundation-status";
+import { getAdminDashboardMetrics } from "@/lib/admin/dashboard";
 import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
-import { isDatabaseConfigured } from "@/lib/db/d1/client";
+import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
+import Link from "next/link";
+import {
+  ArrowUpRight,
+  Boxes,
+  CheckCircle2,
+  CircleAlert,
+  Layers,
+  Package,
+  ShoppingBag,
+  Users,
+} from "lucide-react";
 
 export const metadata = { title: "Operations" };
+
+function formatCount(value: number) {
+  return new Intl.NumberFormat("en-US").format(value);
+}
+
 export default async function AdminPage() {
   // Recheck at the page boundary; layouts are not a substitute for authorization.
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
   await requireAdminPage();
+  const metrics = await getAdminDashboardMetrics(getDatabase());
   const passwordReady = await isPasswordStorageReady().catch(() => null);
-  return <><PageIntro eyebrow="Garieva Prince operations" title="Dashboard"><p>A dedicated space for authorized administrators.</p></PageIntro><section className="page-content"><FoundationStatus />{passwordReady === false && <p role="status">Password sign-in and recovery are disabled. Apply D1 migration 0012 to the database bound to this Worker.</p>}</section></>;
+  const cards = [
+    {
+      title: "Products",
+      href: "/admin/products",
+      icon: Package,
+      value: metrics.products.available ? formatCount(metrics.products.total) : "Unavailable",
+      detail: metrics.products.available
+        ? `${formatCount(metrics.products.visible)} visible`
+        : "Product table not found",
+      available: metrics.products.available,
+      action: "Manage products",
+    },
+    {
+      title: "Inventory",
+      href: "/admin/inventory",
+      icon: Boxes,
+      value: metrics.inventory.available ? formatCount(metrics.inventory.total) : "Unavailable",
+      detail: metrics.inventory.available
+        ? `${formatCount(metrics.inventory.lowStock)} variants at low stock`
+        : "Variant visibility schema missing",
+      available: metrics.inventory.available,
+      action: "Review inventory",
+    },
+    {
+      title: "Collections",
+      href: "/admin/collections",
+      icon: Layers,
+      value: metrics.collections.available ? formatCount(metrics.collections.total) : "Setup needed",
+      detail: metrics.collections.available
+        ? `${formatCount(metrics.collections.published)} published`
+        : "Collections table is missing",
+      available: metrics.collections.available,
+      action: metrics.collections.available ? "Manage collections" : "Review storage",
+    },
+    {
+      title: "New Drops",
+      href: "/admin/drops",
+      icon: ShoppingBag,
+      value: metrics.drops.available ? formatCount(metrics.drops.total) : "Setup needed",
+      detail: metrics.drops.available
+        ? `${formatCount(metrics.drops.upcoming)} scheduled or active`
+        : "Drops table is missing",
+      available: metrics.drops.available,
+      action: metrics.drops.available ? "Manage drops" : "Review storage",
+    },
+    {
+      title: "Orders",
+      href: "/admin/orders",
+      icon: ShoppingBag,
+      value: metrics.orders.available ? formatCount(metrics.orders.total) : "Unavailable",
+      detail: metrics.orders.available
+        ? `${formatCount(metrics.orders.awaitingPayment)} awaiting payment review`
+        : "Orders table not found",
+      available: metrics.orders.available,
+      action: "Review orders",
+    },
+    {
+      title: "Customers",
+      href: "/admin/customers",
+      icon: Users,
+      value: metrics.customers.available ? formatCount(metrics.customers.total) : "Unavailable",
+      detail: metrics.customers.available ? "Customer and account records" : "Users table not found",
+      available: metrics.customers.available,
+      action: "View customers",
+    },
+  ];
+  const storageNeedsReview =
+    !metrics.inventory.available || !metrics.collections.available || !metrics.drops.available;
+
+  return (
+    <>
+      <PageIntro eyebrow="Garieva Prince · Operations" title="Good day, team">
+        <p>Your store at a glance. Review what needs attention, then jump straight into the work.</p>
+      </PageIntro>
+      <section className="page-content admin-dashboard">
+        {storageNeedsReview && (
+          <aside className="admin-schema-notice" role="status">
+            <span className="admin-notice-icon"><CircleAlert size={19} /></span>
+            <div>
+              <strong>Catalog storage needs review</strong>
+              <p>One or more catalog tables or visibility columns are unavailable. Review migrations 0016 and 0019 against the D1 migration ledger and schema before applying anything; do not replay a batch against a mismatched ledger.</p>
+            </div>
+            <Link href="/admin/collections">Review catalog <ArrowUpRight size={15} /></Link>
+          </aside>
+        )}
+        {passwordReady === false && (
+          <aside className="admin-schema-notice admin-schema-notice--warning" role="status">
+            <span className="admin-notice-icon"><CircleAlert size={19} /></span>
+            <div>
+              <strong>Password sign-in is unavailable</strong>
+              <p>Review migration 0012 and the database bound to this Worker before making any schema changes.</p>
+            </div>
+          </aside>
+        )}
+        <div className="admin-section-heading">
+          <div><p className="eyebrow">Store pulse</p><h2>Overview</h2></div>
+          <span><CheckCircle2 size={15} /> Live database counts</span>
+        </div>
+        <div className="admin-dashboard-grid">
+          {cards.map((card) => (
+            <Link
+              className="admin-dashboard-card"
+              data-unavailable={!card.available || undefined}
+              href={card.href}
+              key={card.title}
+            >
+              <span className="admin-dashboard-icon"><card.icon size={18} strokeWidth={1.8} /></span>
+              <span className="admin-dashboard-card-title">{card.title}</span>
+              <strong className="admin-dashboard-value">{card.value}</strong>
+              <span className="admin-dashboard-detail">{card.detail}</span>
+              <span className="admin-dashboard-action">{card.action}<ArrowUpRight size={14} /></span>
+            </Link>
+          ))}
+        </div>
+        <div className="admin-section-heading admin-section-heading--quick">
+          <div><p className="eyebrow">Move work forward</p><h2>Quick access</h2></div>
+        </div>
+        <div className="admin-quick-links">
+          <Link href="/admin/orders"><ShoppingBag size={18} /><span><strong>Order operations</strong><small>Review payments, delivery, and tracking</small></span><ArrowUpRight size={15} /></Link>
+          <Link href="/admin/products"><Package size={18} /><span><strong>Catalog studio</strong><small>Edit products and merchandise details</small></span><ArrowUpRight size={15} /></Link>
+          <Link href="/admin/settings"><Layers size={18} /><span><strong>Storefront content</strong><small>Manage the homepage and site settings</small></span><ArrowUpRight size={15} /></Link>
+        </div>
+      </section>
+    </>
+  );
 }

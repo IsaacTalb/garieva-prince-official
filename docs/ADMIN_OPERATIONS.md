@@ -10,7 +10,7 @@ and revocations additionally require a super admin.
 
 | Screen | View | Create | Edit | Archive / hide | Safe delete |
 | --- | --- | --- | --- | --- | --- |
-| Dashboard | Foundation status and links to Orders, Transfers, and Website Settings | No | No | No | No |
+| Dashboard | Live aggregate counts for Products, Inventory, Collections, Drops, Orders, and customers with orders; missing catalog schema warnings and workspace shortcuts | No | No | No | No |
 | Categories | Name, slug, visibility | Name and slug | Name, slug, visibility | Hide or restore with visibility | No delete control |
 | Collections | Name, slug, status | Create a draft or published collection; assign products | Metadata, status, product assignments | Draft or archive; archived collections are not public | No delete control |
 | New Drops | Name, status, UTC opening time | Create a draft or published drop; assign products | Metadata, supported status, opening time, product assignments | Draft or archive; archived drops are not public | No delete control |
@@ -28,12 +28,14 @@ and revocations additionally require a super admin.
 Search is available on the catalog, inventory, and related record tables. The
 catalog tables filter by visibility, stock, or campaign status. Search and
 filters apply to the currently loaded 100-record window.
+Dashboard metrics are read-only aggregates. Missing tables or required columns
+are reported as unavailable instead of being presented as empty records.
 
 ## Available with this release
 
 | Area | What admins can do |
 | --- | --- |
-| Dashboard | Open Orders, Ownership Transfers, and Website Settings from the operations summary. |
+| Dashboard | Review live store counts, schema availability notices, and shortcuts into Orders, Catalog, and Website Settings. |
 | Orders | List and open orders. The master list and details still render when migration 0010 is missing. Delivery challan management requires migration 0010 and private R2. |
 | Categories | View, create, edit, and hide categories. Category changes are audited. |
 | Products and Inventory | Create and edit product details, pricing, visibility, and size/color variants. Adjust stock separately. Changes are audited. Stock increases from zero can queue restock notifications. |
