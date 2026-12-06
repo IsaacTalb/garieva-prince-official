@@ -2,27 +2,165 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CreditCard, Layers, LayoutDashboard, Menu, Nfc, Package, Settings, Shield, ShoppingBag, Tag, UserRound, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  ArrowUpRight,
+  Boxes,
+  CreditCard,
+  Layers,
+  LayoutDashboard,
+  Menu,
+  Nfc,
+  Package,
+  Search,
+  Settings,
+  Shield,
+  ShoppingBag,
+  Store,
+  Tag,
+  UserRound,
+  Users,
+} from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 
-const sections = [
-  { title: "Dashboard", href: "/admin", icon: LayoutDashboard },
-  { title: "Categories", href: "/admin/categories", icon: Tag },
-  { title: "Collections", href: "/admin/collections", icon: Layers },
-  { title: "New Drops", href: "/admin/drops", icon: Package },
-  { title: "Products", href: "/admin/products", icon: Package },
-  { title: "Inventory", href: "/admin/inventory", icon: ShoppingBag },
-  { title: "NFC inventory", href: "/admin/nfc", icon: Nfc },
-  { title: "Orders", href: "/admin/orders", icon: ShoppingBag },
-  { title: "Customers", href: "/admin/customers", icon: Users },
-  { title: "Payments", href: "/admin/payments", icon: CreditCard },
-  { title: "Transfers", href: "/admin/transfers", icon: Layers },
-  { title: "Website Settings", href: "/admin/settings", icon: Settings },
-  { title: "Admins", href: "/admin/admins", icon: Shield },
-  { title: "Users", href: "/admin/users", icon: Users },
+const groups = [
+  {
+    title: "Workspace",
+    items: [{ title: "Overview", href: "/admin", icon: LayoutDashboard }],
+  },
+  {
+    title: "Catalog",
+    items: [
+      { title: "Products", href: "/admin/products", icon: Package },
+      { title: "Inventory", href: "/admin/inventory", icon: Boxes },
+      { title: "Categories", href: "/admin/categories", icon: Tag },
+      { title: "Collections", href: "/admin/collections", icon: Layers },
+      { title: "New Drops", href: "/admin/drops", icon: ShoppingBag },
+    ],
+  },
+  {
+    title: "Sales & clients",
+    items: [
+      { title: "Orders", href: "/admin/orders", icon: ShoppingBag },
+      { title: "Payments", href: "/admin/payments", icon: CreditCard },
+      { title: "Customers", href: "/admin/customers", icon: Users },
+      { title: "Users", href: "/admin/users", icon: UserRound },
+      { title: "Transfers", href: "/admin/transfers", icon: Layers },
+    ],
+  },
+  {
+    title: "Administration",
+    items: [
+      { title: "NFC inventory", href: "/admin/nfc", icon: Nfc },
+      { title: "Website settings", href: "/admin/settings", icon: Settings },
+      { title: "Admins", href: "/admin/admins", icon: Shield },
+    ],
+  },
 ];
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  return <div className="admin-shell"><aside className="admin-sidebar"><Link className="admin-sidebar-brand" href="/admin">GP <span>Admin</span></Link><nav aria-label="Administration">{sections.map((section) => <Link href={section.href} key={section.href} aria-current={pathname === section.href || (section.href !== "/admin" && pathname.startsWith(`${section.href}/`)) ? "page" : undefined}><section.icon size={16} />{section.title}</Link>)}</nav></aside><div className="admin-main"><header className="admin-topbar"><details className="admin-mobile-nav"><summary aria-label="Administration menu"><Menu size={20} /></summary><nav aria-label="Mobile administration">{sections.map((section) => <Link key={section.href} href={section.href} onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}>{section.title}</Link>)}</nav></details><span>Garieva Prince / Operations</span><Link className="icon-button" href="/account" aria-label="Your account"><UserRound size={20} /></Link></header>{children}</div></div>;
+  const [search, setSearch] = useState("");
+  const filteredGroups = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
+    return groups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => item.title.toLocaleLowerCase().includes(term)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [search]);
+  const currentItem = groups.flatMap((group) => group.items).find((item) =>
+    item.href === "/admin"
+      ? pathname === item.href
+      : pathname === item.href || pathname.startsWith(`${item.href}/`),
+  );
+  const nav = (mobile = false) => (
+    <nav aria-label={mobile ? "Mobile administration" : "Administration"}>
+      {filteredGroups.map((group) => (
+        <div className="admin-nav-group" key={group.title}>
+          <p className="admin-nav-label">{group.title}</p>
+          {group.items.map((item) => (
+            <Link
+              href={item.href}
+              key={item.href}
+              aria-current={currentItem?.href === item.href ? "page" : undefined}
+              onClick={mobile ? (event) => event.currentTarget.closest("details")?.removeAttribute("open") : undefined}
+            >
+              <item.icon size={17} strokeWidth={1.8} />
+              <span>{item.title}</span>
+            </Link>
+          ))}
+        </div>
+      ))}
+      {filteredGroups.length === 0 && <p className="admin-nav-empty">No matching sections.</p>}
+    </nav>
+  );
+
+  return (
+    <div className="admin-shell">
+      <aside className="admin-sidebar" aria-label="Admin workspace">
+        <Link className="admin-sidebar-brand" href="/admin">
+          <span className="admin-brand-mark">GP</span>
+          <span className="admin-brand-copy"><strong>GARIEVA PRINCE</strong><small>CONTROL ROOM</small></span>
+        </Link>
+        <label className="admin-sidebar-search">
+          <Search size={16} aria-hidden="true" />
+          <span className="sr-only">Find an admin section</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.currentTarget.value)}
+            placeholder="Find a section"
+          />
+        </label>
+        {nav()}
+        <div className="admin-sidebar-footer">
+          <span className="admin-status-dot" aria-hidden="true" />
+          <span>Admin workspace</span>
+          <span className="admin-sidebar-footer-mark">GP</span>
+        </div>
+      </aside>
+      <div className="admin-main">
+        <header className="admin-topbar">
+          <details className="admin-mobile-nav">
+            <summary aria-label="Open administration menu"><Menu size={19} /></summary>
+            <div className="admin-mobile-panel">
+              <Link className="admin-mobile-brand" href="/admin">GP <span>Admin</span></Link>
+              <label className="admin-sidebar-search">
+                <Search size={16} aria-hidden="true" />
+                <span className="sr-only">Find an admin section</span>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.currentTarget.value)}
+                  placeholder="Find a section"
+                />
+              </label>
+              {nav(true)}
+            </div>
+          </details>
+          <div className="admin-breadcrumbs">
+            <Link href="/admin">Workspace</Link>
+            {currentItem && currentItem.href !== "/admin" && (
+              <>
+                <span aria-hidden="true">/</span>
+                <span aria-current="page">{currentItem.title}</span>
+              </>
+            )}
+          </div>
+          <div className="admin-topbar-actions">
+            <Link className="admin-store-link" href="/">
+              <Store size={15} />
+              <span>View storefront</span>
+              <ArrowUpRight size={14} />
+            </Link>
+            <Link className="admin-account-link" href="/account" aria-label="Your account">
+              <UserRound size={17} />
+            </Link>
+          </div>
+        </header>
+        {children}
+      </div>
+    </div>
+  );
 }

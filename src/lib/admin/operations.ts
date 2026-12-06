@@ -1,7 +1,9 @@
 import "server-only";
-import { getDatabase } from "@/lib/db/d1/client";
 
-type AdminDatabase = ReturnType<typeof getDatabase>;
+type AdminDatabase = (
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>;
 
 export const adminSections = {
   categories: { title: "Categories", columns: ["Name", "Slug", "Visibility"], table: "categories" },
@@ -23,6 +25,11 @@ export async function getAdminSectionRecords(db: AdminDatabase, section: AdminSe
     SELECT 1 FROM sqlite_master WHERE name = ${adminSections[section].table} AND type = 'table'
   `;
   if (!table) return null;
+
+  if (section === "inventory") {
+    const columns = await db`PRAGMA table_info(product_variants)`;
+    if (!columns.some((column) => column.name === "is_active")) return null;
+  }
 
   // Queries project only fields displayed by the authorized operations view.
   switch (section) {
