@@ -139,3 +139,10 @@ record retention.
 - Real tag provisioning needs the approved reader, hardware, managed key
   access, and physical QA. Live production D1, Brevo, R2, and account flows
   still need verification on the deployed Worker.
+
+## Phase 21 record navigation checkpoint
+All generic admin record sections now use server-side search over explicit displayed fields, 25-row pagination and primary-field/ID sorting. Visibility filtering is server-side for Products, Inventory and Categories. Query values are validated with Zod and bound as parameters; ordering identifiers come only from code-owned allowlists. Literal percent/underscore searches are escaped. Stable ID tie-breaking prevents ambiguous page ordering. Requested pages beyond the last page clamp to the last page. Mutation forms and page authorization are retained. The existing inline filter is explicitly labeled as applying only to the current page.
+
+Dashboard adds all-time verified receipts (actual approved payment amounts, including only the deposit received for COD), verified paid-order count, failed confirmation-email count, unexpired pending transfers and recent audit action summaries. Receipt figures require a recorded bank transaction and review timestamp and exclude pending/cancelled orders. They do not represent gross sales, outstanding balances or delivery fees. Missing backing tables show unavailable.
+
+No schema migrations are required for this checkpoint. Browser verification, broader field sorting, campaign/status server filters, metric date ranges and remaining roadmap criteria are still pending.

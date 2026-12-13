@@ -1,0 +1,215 @@
+import { PageIntro } from "@/components/shared/page-intro";
+import { getAdminDashboardMetrics, AdminDashboardMetrics } from "@/lib/admin/dashboard";
+import { requireAdminPage } from "@/lib/auth/session";
+import { isCustomAuthConfigured } from "@/lib/auth/client";
+import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
+import Link from "next/link";
+import { ArrowUpRight, Activity, TrendingUp, TrendingDown, Clock, PackageCheck, ShoppingCart, Package, Settings as SettingsIcon } from "lucide-react";
+
+function formatCount(value: number) {
+  return new Intl.NumberFormat("en-US").format(value);
+}
+
+
+
+async function getMetrics(): Promise<AdminDashboardMetrics> {
+  const db = getDatabase();
+  
+  // Use template literal syntax for queries
+  const [productsTotal, productsVisible, inventoryCount, lowStockCount, 
+    collectionsTotal, collectionsPublished, dropsTotal, dropsUpcoming, 
+    ordersTotal, ordersAwaitingPayment] = await Promise.all([
+    db`SELECT COUNT(*) as total FROM products`,
+    db`SELECT COUNT(*) as visible FROM products WHERE is_active = 1`,
+    db`SELECT COALESCE(SUM(stock), 0) as stock FROM product_variants`,
+    db`SELECT COUNT(*) as lowStock FROM product_variants WHERE stock < 5 AND is_active = 1`,
+    db`SELECT COUNT(*) as total FROM collections`,
+    db`SELECT COUNT(*) as published FROM collections WHERE status = 'published'`,
+    db`SELECT COUNT(*) as total FROM drops`,
+    db`SELECT COUNT(*) as upcoming FROM drops WHERE status IN ('scheduled', 'active')`,
+    db`SELECT COUNT(*) as total FROM orders`,
+    db`SELECT COUNT(*) as awaiting_payment FROM orders WHERE status = 'awaiting_payment'`,
+  ]);
+
+  const customersResult = await db`SELECT COUNT(DISTINCT o.user_id) as total FROM orders o INNER JOIN users u ON o.user_id = u.id WHERE o.status = 'completed'`;
+  const [customersCount] = customersResult;
+  
+  return {
+    products: {
+      available: true,
+      total: productsTotal[0]?.total || 0,
+      visible: productsVisible[0]?.visible || 0,
+    },
+    inventory: {
+      available: true,
+      total: Number(inventoryCount[0]?.stock) || 0,
+      lowStock: lowStockCount[0]?.lowStock || 0,
+    },
+    collections: {
+      available: true,
+      total: collectionsTotal[0]?.total || 0,
+      published: collectionsPublished[0]?.published || 0,
+    },
+    drops: {
+      available: true,
+      total: dropsTotal[0]?.total || 0,
+      upcoming: dropsUpcoming[0]?.upcoming || 0,
+    },
+    orders: {
+      available: true,
+      total: ordersTotal[0]?.total || 0,
+      awaitingPayment: ordersAwaitingPayment[0]?.awaiting_payment || 0,
+    },
+    customers: {
+      available: true,
+      total: customersCount[0]?.total || 0,
+    },
+  };
+}
+
+async function getRecentOrders(): Promise<any[]> {
+  const db = getDatabase();
+  return db`SELECT o.*, u.first_name, u.last_name FROM orders o LEFT JOIN users u ON o.user_id = u.id ORDER BY o.created_at DESC LIMIT 10`;
+}
+
+async function getStoreRevenue(): Promise<number> {
+  const db = getDatabase();
+  const result = await db`SELECT COALESCE(SUM(subtotal), 0) as total FROM orders WHERE status = 'completed'`;
+  return Number(result[0]?.total) || 0;
+}
+
+export default async function OverviewPage() {
+  if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
+  await requireAdminPage();
+  
+  const metrics = await getMetrics();
+  const recentOrdersResult = await getRecentOrders();
+  const revenue = await getStoreRevenue();
+
+  return (
+    <>
+      <PageIntro eyebrow="Garieva Prince · Operations" title="Good day, team">
+        <p>Your store at a glance. Review what needs attention, then jump straight into the work.</p>
+      </PageIntro>
+      
+      {/* Quick Stats Row */}
+      <section className="page-content" aria-label="Quick stats">
+        <div className="admin-section-heading">
+          <div><p className="eyebrow">Store pulse</p><h2>Overview</h2></div>
+          <span><Activity size={15} /> Live database counts</span>
+        </div>
+        
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '16px' }}>
+          {/* Revenue Card */}
+          <Link href="/admin/orders" className="stat-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <p style={{ margin: 0, color: '#6e7079', fontSize: '12px', fontWeight: 500, textTransform: 'uppercase' }}>Revenue</p>
+                <h3 style={{ margin: '8px 0 4px', fontSize: '20px', fontWeight: 600, letterSpacing: '-0.02em' }}>${revenue.toLocaleString()}</h3>
+              </div>
+              <span style={{ padding: '8px', borderRadius: '8px', background: '#f2f4f6', color: '#5e6971' }}>
+                <TrendingUp size={16} />
+              </span>
+            </div>
+          </Link>
+          
+          {/* Orders Awaiting */}
+          <Link href="/admin/orders" className="stat-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <p style={{ margin: 0, color: '#6e7079', fontSize: '12px', fontWeight: 500, textTransform: 'uppercase' }}>Orders</p>
+                <h3 style={{ margin: '8px 0 4px', fontSize: '20px', fontWeight: 600, letterSpacing: '-0.02em' }}>{formatCount(metrics.orders.total)}</h3>
+                <p style={{ margin: 0, color: metrics.orders.awaitingPayment > 0 ? '#e57e7e' : '#6e7079', fontSize: '12px' }}>
+                  {metrics.orders.awaitingPayment > 0 
+                    ? `${formatCount(metrics.orders.awaitingPayment)} awaiting payment` 
+                    : 'All orders processed'}
+                </p>
+              </div>
+              <span style={{ padding: '8px', borderRadius: '8px', background: metrics.orders.awaitingPayment > 0 ? '#fee2e2' : '#f2f4f6', color: metrics.orders.awaitingPayment > 0 ? '#c53030' : '#5e6971' }}>
+                <Clock size={16} />
+              </span>
+            </div>
+          </Link>
+          
+          {/* Low Stock Alert */}
+          <Link href="/admin/inventory" className="stat-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <p style={{ margin: 0, color: '#6e7079', fontSize: '12px', fontWeight: 500, textTransform: 'uppercase' }}>Inventory</p>
+                <h3 style={{ margin: '8px 0 4px', fontSize: '20px', fontWeight: 600, letterSpacing: '-0.02em' }}>{formatCount(metrics.inventory.total)}</h3>
+                <p style={{ margin: 0, color: metrics.inventory.lowStock > 0 ? '#e57e7e' : '#6e7079', fontSize: '12px' }}>
+                  {metrics.inventory.lowStock > 0 
+                    ? `${formatCount(metrics.inventory.lowStock)} variants low` 
+                    : 'All stock healthy'}
+                </p>
+              </div>
+              <span style={{ padding: '8px', borderRadius: '8px', background: metrics.inventory.lowStock > 0 ? '#fee2e2' : '#f2f4f6', color: metrics.inventory.lowStock > 0 ? '#c53030' : '#5e6971' }}>
+                <PackageCheck size={16} />
+              </span>
+            </div>
+          </Link>
+        </div>
+
+        {/* Quick Actions */}
+        <div className="admin-section-heading admin-section-heading--quick">
+          <div><p className="eyebrow">Jump to work</p><h2>Quick access</h2></div>
+        </div>
+        
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
+          <Link href="/admin/orders" style={{ padding: '16px', borderRadius: '12px', background: '#fff', border: '1px solid #e8e8ea', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', transition: 'border-color 0.15s, background 0.15s' }} data-tooltip="Order operations">
+            <ShoppingCart size={20} color="#303037" />
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#303037' }}>Orders</span>
+          </Link>
+          <Link href="/admin/products" style={{ padding: '16px', borderRadius: '12px', background: '#fff', border: '1px solid #e8e8ea', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', transition: 'border-color 0.15s, background 0.15s' }} data-tooltip="Catalog management">
+            <Package size={20} color="#303037" />
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#303037' }}>Products</span>
+          </Link>
+          <Link href="/admin/settings" style={{ padding: '16px', borderRadius: '12px', background: '#fff', border: '1px solid #e8e8ea', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', transition: 'border-color 0.15s, background 0.15s' }} data-tooltip="Storefront settings">
+            <SettingsIcon size={20} color="#303037" />
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#303037' }}>Settings</span>
+          </Link>
+        </div>
+
+        {/* Recent Activity */}
+        <div style={{ marginTop: '24px' }}>
+          <p className="eyebrow" style={{ margin: 0, fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: '#777780' }}>Recent orders</p>
+          
+          {recentOrdersResult.length > 0 ? (
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '12px' }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: '#777780', fontSize: '11px', fontWeight: 500, borderBottom: '1px solid #e8e8ea' }}>
+                  <th style={{ padding: '12px 8px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>Order</th>
+                  <th style={{ padding: '12px 8px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>Customer</th>
+                  <th style={{ padding: '12px 8px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>Subtotal</th>
+                  <th style={{ padding: '12px 8px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentOrdersResult.map((order) => (
+                  <tr key={order.id} style={{ borderBottom: '1px solid #f2f4f6', transition: 'background-color 0.15s' }}>
+                    <td style={{ padding: '12px 8px', fontSize: '13px', fontWeight: 500, color: '#19191d' }}>#{formatCount(order.id)}</td>
+                    <td style={{ padding: '12px 8px', fontSize: '13px', color: '#4a4a51' }}>{order.first_name} {order.last_name}</td>
+                    <td style={{ padding: '12px 8px', fontSize: '13px', color: '#19191d' }}>${formatCount(order.subtotal)}</td>
+                    <td style={{ padding: '12px 8px', fontSize: '12px' }}>
+                      <span style={{ 
+                        display: 'inline-block', 
+                        padding: '2px 8px', 
+                        borderRadius: '6px', 
+                        background: order.status === 'completed' ? '#e3f9e8' : order.status === 'awaiting_payment' ? '#fef3c7' : '#f0f4f8',
+                        color: order.status === 'completed' ? '#1a7a4d' : order.status === 'awaiting_payment' ? '#92400e' : '#5b6b8a'
+                      }}>
+                        {order.status.replace(/_/g, ' ').replace(/\b\w/g, (char: string) => char.toUpperCase())}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p style={{ padding: '16px', color: '#777780', fontSize: '12px', textAlign: 'center', borderRadius: '12px', background: '#fafafa', border: '1px solid #e8e8ea' }}>No orders yet. Start by adding products to the catalog.</p>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}

@@ -20,7 +20,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 const groups = [
   {
@@ -60,6 +60,24 @@ const groups = [
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [search, setSearch] = useState("");
+  const [isCollapsed, setIsCollapsed] = useState(false);
+
+  // Handle window resize for responsive sidebar
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth < 768) {
+        setIsCollapsed(true);
+      } else {
+        setIsCollapsed(false);
+      }
+    };
+
+    // Initial check
+    handleResize();
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const filteredGroups = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
     return groups
@@ -98,11 +116,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="admin-shell">
-      <aside className="admin-sidebar" aria-label="Admin workspace">
+      <aside className={`admin-sidebar ${isCollapsed ? 'collapsed' : ''}`} aria-label="Admin workspace">
         <Link className="admin-sidebar-brand" href="/admin">
           <span className="admin-brand-mark">GP</span>
           <span className="admin-brand-copy"><strong>GARIEVA PRINCE</strong><small>CONTROL ROOM</small></span>
         </Link>
+        <button
+          onClick={() => setIsCollapsed(!isCollapsed)}
+          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="admin-sidebar-collapse-btn"
+        >
+          {isCollapsed ? '<' : '>'}
+        </button>
         <label className="admin-sidebar-search">
           <Search size={16} aria-hidden="true" />
           <span className="sr-only">Find an admin section</span>
@@ -122,7 +147,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
       <div className="admin-main">
         <header className="admin-topbar">
-          <details className="admin-mobile-nav">
+          <details className="admin-mobile-nav open" open>
             <summary aria-label="Open administration menu"><Menu size={19} /></summary>
             <div className="admin-mobile-panel">
               <Link className="admin-mobile-brand" href="/admin">GP <span>Admin</span></Link>
