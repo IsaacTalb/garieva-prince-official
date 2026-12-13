@@ -4,16 +4,32 @@ import { defaultHomepageCover, homepageCoverSchema, type HomepageCoverSettings }
 
 export async function getHomepageCover(): Promise<{ settings: HomepageCoverSettings; available: boolean; readAt: number }> {
   const db = getDatabase();
-  const [table] = await db`
-    SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homepage_cover'
-  `;
   const readAt = Date.now();
+  let table;
+  try {
+    [table] = await db`
+      SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homepage_cover'
+    `;
+  } catch {
+    return { settings: defaultHomepageCover, available: false, readAt };
+  }
   if (!table) return { settings: defaultHomepageCover, available: false, readAt };
 
-  const [row] = await db`SELECT settings_json FROM homepage_cover WHERE id = 1`;
+  let row: Record<string, unknown> | undefined;
+  try {
+    [row] = await db`SELECT settings_json FROM homepage_cover WHERE id = 1`;
+  } catch {
+    return { settings: defaultHomepageCover, available: false, readAt };
+  }
   if (!row) return { settings: defaultHomepageCover, available: true, readAt };
 
-  const parsed = homepageCoverSchema.safeParse(JSON.parse(String(row.settings_json)));
+  let stored: unknown = null;
+  try {
+    stored = JSON.parse(String(row.settings_json));
+  } catch {
+    stored = null;
+  }
+  const parsed = homepageCoverSchema.safeParse(stored);
   return { settings: parsed.success ? parsed.data : defaultHomepageCover, available: true, readAt };
 }
 
