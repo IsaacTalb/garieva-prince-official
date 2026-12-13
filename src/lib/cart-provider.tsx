@@ -67,7 +67,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   // Load cart from API on mount
   useEffect(() => {
-    loadCart();
+    const timeout = window.setTimeout(() => {
+      void loadCart();
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [loadCart]);
 
   const addItem = useCallback(

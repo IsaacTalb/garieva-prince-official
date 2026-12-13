@@ -240,10 +240,8 @@ export async function associateNfcTag({
  * Mark NFC tag as verified by customer
  */
 export async function verifyNfcTagByUser({
-  productId,
   serialNumber,
 }: {
-  productId: string;
   serialNumber: string;
 }): Promise<{ chip_uid?: string; provisioning_status?: string } | null> {
   const db = getDatabase();
@@ -269,11 +267,9 @@ export async function verifyNfcTagByUser({
  * Update NFC tag status
  */
 export async function updateNfcTagStatus({
-  productId,
   serialNumber,
   provisioningStatus,
 }: {
-  productId: string;
   serialNumber: string;
   provisioningStatus: "unassigned" | "testing" | "provisioned" | "qa_passed" | "retired";
 }): Promise<void> {

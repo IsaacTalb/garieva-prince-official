@@ -4,7 +4,7 @@
 
 import { NextResponse } from 'next/server';
 
-export async function onRequest(request, env) {
+export async function onRequest(request) {
   // For now, all requests are handled by Next.js dev server or deployed Next.js
   // This entry point will be used when running on Cloudflare Workers
   

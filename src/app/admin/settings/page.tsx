@@ -2,7 +2,6 @@ import { PageIntro } from "@/components/shared/page-intro";
 import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
-import Link from "next/link";
 
 export const metadata = { title: "Settings" };
 

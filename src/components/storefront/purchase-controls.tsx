@@ -106,9 +106,6 @@ export function PurchaseControls({
         className="quantity-selector"
         role="group"
         aria-label="Quantity"
-        aria-valuenow={quantity}
-        aria-valuemin={1}
-        aria-valuemax={stockStatus === 'in-stock' ? 9 : stockStatus === 'low-stock' ? 4 : 0}
       >
         <button 
           type="button"

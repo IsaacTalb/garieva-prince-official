@@ -1,31 +1,10 @@
 import { AccessError, requireUser } from "@/lib/auth/session";
 import { CartItem } from "@/types/cart";
 
-interface AddItemRequest {
-  item: {
-    name: string;
-    price: number;
-    image: string;
-    stock: number;
-    selectedSize?: string;
-    selectedColor?: string;
-  };
-}
-
-interface UpdateQuantityRequest {
-  id: string;
-  quantity: number;
-}
-
-interface RemoveItemRequest {
-  id: string;
-}
-
 // In-memory cart storage (replace with D1 database in production)
 const cartStore = new Map<string, CartItem>();
 
-async function getCart(user: any): Promise<CartItem[]> {
-  if (!user.id) return [];
+async function getCart(): Promise<CartItem[]> {
   return Array.from(cartStore.values());
 }
 
@@ -44,10 +23,10 @@ async function saveCart(items: CartItem[]): Promise<void> {
   }
 }
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
-    const user = await requireUser();
-    const cartItems = await getCart(user);
+    await requireUser();
+    const cartItems = await getCart();
     
     // Sort items by ID (most recent first) and return
     return Response.json({ items: cartItems }, { status: 200 });
@@ -60,11 +39,9 @@ export async function GET(request: Request) {
   }
 }
 
-const MAX_CART_ITEMS = 30;
-
 export async function POST(request: Request) {
   try {
-    const user = await requireUser();
+    await requireUser();
     
     // Check if this is an add action or save existing cart
     const body = await request.json();
@@ -154,7 +131,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const user = await requireUser();
+    await requireUser();
     const body = await request.json();
     
     // Handle specific updates (can be extended for partial updates)
@@ -208,7 +185,7 @@ export async function PATCH(request: Request) {
     }
     
     // Default PATCH returns current cart state
-    const items = await getCart(user);
+    const items = await getCart();
     return Response.json({ items }, { status: 200 });
   } catch (error) {
     if (error instanceof AccessError) {
@@ -219,9 +196,9 @@ export async function PATCH(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+export async function DELETE() {
   try {
-    const user = await requireUser();
+    await requireUser();
     
     // Clear all items from both storage backends
     cartStore.clear();

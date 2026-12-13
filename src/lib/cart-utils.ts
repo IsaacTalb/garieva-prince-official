@@ -1,4 +1,4 @@
-import { CartItem, ProductVariant } from "@/types/cart";
+import { CartItem } from "@/types/cart";
 
 /**
  * Calculate price based on product base price and variant modifiers
