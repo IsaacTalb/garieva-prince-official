@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 
 type DashboardDatabase = (
   strings: TemplateStringsArray,
@@ -106,5 +107,38 @@ export async function getAdminDashboardMetrics(
       available: available.has("users") && available.has("orders"),
       total: count(customerRows[0], "total"),
     },
+  };
+}
+
+export const dashboardRangeSchema = z.object({
+  from: z.iso.date().or(z.literal("")).catch(""),
+  to: z.iso.date().or(z.literal("")).catch(""),
+});
+/** Cash actually verified, not gross merchandise value or unpaid COD balances. */
+export async function getOperationalMetrics(db: DashboardDatabase, input: unknown = {}) {
+  const range = dashboardRangeSchema.parse(input);
+  const tables = new Set((await db`SELECT name FROM sqlite_master WHERE type='table'`).map(row => String(row.name)));
+  const paymentReady = ["payments", "orders", "checkout_orders"].every(name => tables.has(name));
+  const payments = paymentReady ? (await db`
+    SELECT COUNT(*) AS paid_orders, COALESCE(SUM(p.amount), 0) AS verified_receipts
+    FROM payments p JOIN orders o ON o.id=p.order_id JOIN checkout_orders c ON c.order_id=o.id
+    WHERE p.status='approved' AND o.payment_status='approved' AND o.status!='cancelled'
+      AND c.verified_transaction IS NOT NULL AND p.reviewed_at IS NOT NULL
+      AND (${range.from} = '' OR date(p.reviewed_at) >= ${range.from})
+      AND (${range.to} = '' OR date(p.reviewed_at) <= ${range.to})
+  `)[0] : undefined;
+  const failures = tables.has("checkout_orders") ? (await db`SELECT COUNT(*) AS total FROM checkout_orders WHERE email_state='failed'`)[0] : undefined;
+  const transfers = tables.has("ownership_transfers") ? (await db`SELECT COUNT(*) AS total FROM ownership_transfers WHERE status IN ('initiated','recipient_pending','recipient_verified','confirmed') AND datetime(expires_at)>datetime('now')`)[0] : undefined;
+  const activity = tables.has("audit_logs") ? await db`SELECT id, entity_type, action, created_at FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 10` : null;
+  const nfc = tables.has("nfc_tags") ? (await db`SELECT COUNT(*) AS registered,
+    SUM(CASE WHEN provisioning_status='qa_passed' THEN 1 ELSE 0 END) AS qa_recorded FROM nfc_tags`)[0] : undefined;
+  return {
+    range,
+    nfc: nfc ? { registered: count(nfc, "registered"), qaRecorded: count(nfc, "qa_recorded") } : null,
+    verifiedReceipts: payments ? count(payments, "verified_receipts") : null,
+    paidOrders: payments ? count(payments, "paid_orders") : null,
+    failedEmails: failures ? count(failures, "total") : null,
+    pendingTransfers: transfers ? count(transfers, "total") : null,
+    activity,
   };
 }

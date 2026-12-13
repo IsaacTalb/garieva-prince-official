@@ -1,0 +1,18 @@
+import { MediaMetadataEditor } from "@/components/admin/media/media-metadata-editor";
+import { R2MediaLibrary } from "@/components/admin/media/r2-media-library";
+import { notFound } from "next/navigation";
+import { CatalogEditor } from "@/components/admin/catalog-editor";
+import { requireAdminPage } from "@/lib/auth/session";
+import { getDatabase } from "@/lib/db/d1/client";
+import { PageIntro } from "@/components/shared/page-intro";
+
+export default async function ProductPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdminPage();
+  const { id } = await params;
+  const db = getDatabase();
+  const record = id === "new" ? undefined : (await db`SELECT * FROM products WHERE id = ${id}`)[0];
+  if (id !== "new" && !record) notFound();
+  const media = record ? await db`SELECT id, alt_text, position FROM product_media WHERE product_id=${id} ORDER BY COALESCE(position,0),id` : [];
+  return <><PageIntro eyebrow="Catalog" title={record ? "Edit product" : "Create product"}><p>Changes use the authorized catalog workflow.</p></PageIntro><section className="page-content"><CatalogEditor action="product" record={record} />{record && <><R2MediaLibrary productId={id} /><MediaMetadataEditor productId={id} rows={media.map(row => ({ id: Number(row.id), alt: String(row.alt_text ?? ""), position: Number(row.position ?? 0) }))} /></>}</section></>;
+}
+

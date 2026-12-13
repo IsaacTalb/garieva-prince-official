@@ -83,7 +83,7 @@ export function CatalogRecordTable({
     <>
       <div className="admin-catalog-filters">
         <label>
-          Search records
+          Search this page
           <input
             type="search"
             value={search}
@@ -93,7 +93,7 @@ export function CatalogRecordTable({
         </label>
         {filters.length > 0 && (
           <label>
-            Filter
+            Filter this page
             <select value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
               {filters.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>

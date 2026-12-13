@@ -1,0 +1,13 @@
+*** Begin Patch
+C:\Users\isaactalb\client_projects\garieva-prince-official\src\lib\db\d1\client.ts
+--- Original: 356,7 - 356,80
++++ Modified: 356,7 - 360,12
+@@ -353,9 +353,14 @@ function createDatabaseClient(): DatabaseClient {
+     if (hasInitializedUsersTable) {
+-      const userColumns = localSql.database.exec("PRAGMA table_info(users)"[0]?.values ?? [];
++      // Fix: Add missing closing parenthesis after the SQL query string
++      const result = localSql.database.exec("PRAGMA table_info(users)") as any;
++      const userColumns = result[0]?.values ?? [];
++      
++      if (!userColumns.some((column: unknown[]) => column[1] === "show_wardrobe_publicly")) {
+*** End Patch

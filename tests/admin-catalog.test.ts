@@ -4,8 +4,8 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { catalogAdminInput, saveCatalogOperation } from "../src/lib/admin/catalog-management";
-import { getAdminDashboardMetrics } from "../src/lib/admin/dashboard";
-import { getAdminSectionRecords } from "../src/lib/admin/operations";
+import { getAdminDashboardMetrics, getOperationalMetrics } from "../src/lib/admin/dashboard";
+import { getAdminSectionRecords, getAdminRecordPage, adminSections, type AdminSection } from "../src/lib/admin/operations";
 
 type SQLiteValue = string | number | null | Uint8Array;
 type SQLiteStatement = {
@@ -220,4 +220,76 @@ test("admin overview distinguishes missing catalog tables from empty tables", as
   } finally {
     sqlite.close();
   }
+});
+
+test("server record pages search beyond 100 records, sort, clamp and bind hostile input", async () => {
+  const { execute, query, sqlite } = await createDatabase();
+  try {
+    for (let i = 0; i < 121; i++) {
+      execute("INSERT INTO products (id,name,slug,price,stock) VALUES (?,?,?,?,?)", [String(i).padStart(3, "0"), `Product ${String(i).padStart(3, "0")}`, `product-${i}`, 100, 1]);
+    }
+    const db = (strings: TemplateStringsArray, ...values: unknown[]) => query(strings.join("?"), values);
+    const first = await getAdminRecordPage(db, "products", {});
+    assert.equal(first.total, 121);
+    execute("UPDATE products SET is_active=0 WHERE id='120'");
+    assert.equal((await getAdminRecordPage(db, "products", { visibility: "hidden" })).total, 1);
+    assert.equal((await getAdminRecordPage(db, "products", { visibility: "visible" })).total, 120);
+    assert.equal(first.records?.length, 25);
+    assert.equal(first.records?.[0].name, "Product 000");
+    const last = await getAdminRecordPage(db, "products", { page: 999 });
+    assert.equal(last.page, 5);
+    assert.equal(last.records?.length, 21);
+    const found = await getAdminRecordPage(db, "products", { q: "Product 120" });
+    assert.equal(found.total, 1);
+    const descending = await getAdminRecordPage(db, "products", { direction: "desc" });
+    assert.equal(descending.records?.[0].name, "Product 120");
+    const hostile = await getAdminRecordPage(db, "products", { q: "%' OR 1=1 --", sort: "name; DROP TABLE products", page: -2 });
+    assert.equal(hostile.total, 0);
+    assert.equal(hostile.query.sort, "name");
+    assert.equal(query("SELECT COUNT(*) AS count FROM products")[0].count, 121);
+    assert.equal((await getAdminRecordPage(db, "products", { q: "%" })).total, 0);
+  } finally { sqlite.close(); }
+});
+
+test("operational metrics report unavailable storage and count only verified cash", async () => {
+  const { execute, query, sqlite } = await createDatabase();
+  const db = (strings: TemplateStringsArray, ...values: unknown[]) => query(strings.join("?"), values);
+  try {
+    assert.equal((await getOperationalMetrics(async () => [])).verifiedReceipts, null);
+    execute("INSERT INTO orders (id,order_number,customer_name,customer_email,customer_phone,total_amount,status,payment_status) VALUES ('paid','paid','Test','test@example.test','123',75000,'paid','approved'),('pending','pending','Test','test@example.test','123',75000,'pending','pending')");
+    execute("INSERT INTO checkout_orders (order_id,delivery_address,delivery_option,delivery_fee,payment_reference,payment_note,verified_transaction,balance_due) VALUES ('paid','test','cod',0,'ref','Deposit','bank-1',65000)");
+    execute("INSERT INTO payments (id,order_id,method,amount,status,reviewed_at) VALUES ('p1','paid','mmqr',10000,'approved',datetime('now')),('p2','pending','mmqr',75000,'pending',NULL)");
+    const result = await getOperationalMetrics(db);
+    assert.equal(result.verifiedReceipts, 10000);
+    assert.equal(result.paidOrders, 1);
+    assert.equal(result.failedEmails, 0);
+    assert.equal((await getOperationalMetrics(db, { from: "2999-01-01" })).verifiedReceipts, 0);
+    assert.equal((await getOperationalMetrics(db, { from: "invalid", to: ["bad"] })).verifiedReceipts, 10000);
+    assert.equal(result.nfc?.registered, 0);
+  } finally { sqlite.close(); }
+});
+
+test("all record sections execute allowlisted pagination and empty filters without SQL interception", async () => {
+  const { execute, query, sqlite } = await createDatabase();
+  const db = (strings: TemplateStringsArray, ...values: unknown[]) => query(strings.join("?"), values);
+  try {
+    for (const section of Object.keys(adminSections) as AdminSection[]) {
+      const result = await getAdminRecordPage(db, section, { q: "nonexistent", page: 800, sort: "status", status: "published", stock: "out-of-stock" });
+      assert.deepEqual(result.records, [], section);
+      assert.equal(result.total, 0, section);
+      assert.equal(result.page, 1, section);
+      assert.equal((await getAdminRecordPage(db, section, { q: ["bad"], direction: "desc;--" })).query.q, "");
+    }
+    for (let i = 0; i < 31; i++) {
+      execute("INSERT INTO collections (id,name,slug,status) VALUES (?,?,?,?)", [String(i).padStart(3,"0"), "Duplicate", `collection-${i}`, i === 30 ? "published" : "draft"]);
+      execute("INSERT INTO products (id,name,slug,price,stock) VALUES (?,?,?,?,?)", [String(i).padStart(3,"0"), "Duplicate", `p-${i}`, 100, i === 30 ? 0 : 10]);
+    }
+    const campaigns = await getAdminRecordPage(db, "collections", { status: "published" });
+    assert.equal(campaigns.total, 1); assert.equal(campaigns.records?.[0].id, "030");
+    const stock = await getAdminRecordPage(db, "products", { stock: "out-of-stock" });
+    assert.equal(stock.total, 1); assert.equal(stock.records?.[0].id, "030");
+    const first = await getAdminRecordPage(db, "products", {});
+    const second = await getAdminRecordPage(db, "products", { page: 2 });
+    assert.equal(first.records?.[24].id, "024"); assert.equal(second.records?.[0].id, "025");
+  } finally { sqlite.close(); }
 });

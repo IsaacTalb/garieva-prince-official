@@ -1,6 +1,6 @@
 import { PageIntro } from "@/components/shared/page-intro";
 import { isPasswordStorageReady } from "@/lib/auth/password-accounts";
-import { getAdminDashboardMetrics } from "@/lib/admin/dashboard";
+import { getAdminDashboardMetrics, getOperationalMetrics } from "@/lib/admin/dashboard";
 import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
@@ -22,11 +22,12 @@ function formatCount(value: number) {
   return new Intl.NumberFormat("en-US").format(value);
 }
 
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   // Recheck at the page boundary; layouts are not a substitute for authorization.
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
   await requireAdminPage();
   const metrics = await getAdminDashboardMetrics(getDatabase());
+  const operations = await getOperationalMetrics(getDatabase(), await searchParams ?? {});
   const passwordReady = await isPasswordStorageReady().catch(() => null);
   const cards = [
     {
@@ -103,6 +104,21 @@ export default async function AdminPage() {
         <p>Your store at a glance. Review what needs attention, then jump straight into the work.</p>
       </PageIntro>
       <section className="page-content admin-dashboard">
+        <section aria-labelledby="verified-operations">
+          <h2 id="verified-operations">Verified operations</h2>
+          <form method="get"><label>Receipts reviewed from<input type="date" name="from" defaultValue={operations.range.from} /></label><label>Through (inclusive)<input type="date" name="to" defaultValue={operations.range.to} /></label><button type="submit">Apply date range</button></form>
+          <dl>
+            <dt>Verified receipts (MMK)</dt><dd>{operations.verifiedReceipts === null ? "Unavailable" : formatCount(operations.verifiedReceipts)}</dd>
+            <dt>Approved-payment orders</dt><dd>{operations.paidOrders ?? "Unavailable"}</dd>
+            <dt>Failed confirmation emails</dt><dd>{operations.failedEmails ?? "Unavailable"}</dd>
+            <dt>Unexpired pending transfers</dt><dd>{operations.pendingTransfers ?? "Unavailable"}</dd>
+          </dl>
+          <p>Approved-payment orders include deposit-approved orders; they are not necessarily fully paid. Bank-verified receipts within the selected review dates (all time when blank). Other operational counts are current snapshots. Deposits count at their actual received amount; unpaid balances and delivery fees are excluded.</p>
+          <h3>NFC records (not live verification)</h3>
+          {operations.nfc ? <p>{operations.nfc.registered} registered tags; {operations.nfc.qaRecorded} recorded QA-passed tags. Reader disconnected; cryptographic authenticity remains unverified.</p> : <p>NFC storage unavailable. Authenticity unverified.</p>}
+          <h3>Recent admin activity</h3>
+          {operations.activity === null ? <p>Unavailable</p> : operations.activity.length === 0 ? <p>No recorded activity.</p> : <ul>{operations.activity.map(row => <li key={String(row.id)}>{String(row.created_at)} / {String(row.entity_type)} / {String(row.action)}</li>)}</ul>}
+        </section>
         {storageNeedsReview && (
           <aside className="admin-schema-notice" role="status">
             <span className="admin-notice-icon"><CircleAlert size={19} /></span>

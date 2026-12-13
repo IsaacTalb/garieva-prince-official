@@ -1,0 +1,32 @@
+--- a/src/app/admin/overview/page.tsx
++++ b/src/app/admin/overview/page.tsx
+@@ -31,9 +31,9 @@ async function getMetrics(): Promise<AdminDashboardMetrics> {
+   ]);
+ 
+-  const [customersCount] = await db.all(`
++  const [customersCount] = await db\`
+     SELECT COUNT(DISTINCT o.user_id) as total 
+     FROM orders o 
+     INNER JOIN users u ON o.user_id = u.id 
+@@ -41,7 +41,6 @@ async function getMetrics(): Promise<AdminDashboardMetrics> {
+   `);
+   
+-  return {
++  const metrics = {
+     products: {
+       available: true,
+       total: productsTotal[0]?.total || 0,
+@@ -52,7 +51,8 @@ async function getMetrics(): Promise<AdminDashboardMetrics> {
+       total: dropsTotal[0]?.total || 0,
+       upcoming: dropsUpcoming[0]?.upcoming || 0,
+     },
+-    orders: {
++      orders: {
+       available: true,
+       total: ordersTotal[0]?.total || 0,
+       awaitingPayment: ordersAwaitingPayment[0]?.awaiting_payment || 0,
+@@ -63,7 +63,8 @@ async function getMetrics(): Promise<AdminDashboardMetrics> {
+     },
+   };
+ }
++export type AdminDashboardMetrics = ReturnType<typeof getMetrics>;

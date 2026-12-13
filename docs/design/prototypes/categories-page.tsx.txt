@@ -1,0 +1,127 @@
+import { PageIntro } from "@/components/shared/page-intro";
+import { requireAdminPage } from "@/lib/auth/session";
+import { isCustomAuthConfigured } from "@/lib/auth/client";
+import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
+import Link from "next/link";
+
+interface CategoryRecord {
+  id: string;
+  name: string;
+  slug: string;
+  parentCategoryId?: string | null;
+  productCount: number;
+  createdAt: string;
+}
+
+export const metadata = { title: "Categories" };
+
+async function getCategories(db: any): Promise<CategoryRecord[]> {
+  try {
+    const result = await db.sql`
+      SELECT 
+        id,
+        name,
+        slug,
+        parent_category_id as parentCategoryId,
+        product_count as productCount,
+        created_at as createdAt
+      FROM categories
+      ORDER BY parentCategoryId IS NULL, name
+    `;
+    const rows = result.rows as any[];
+    return rows.map((row: any) => ({
+      ...row,
+      id: row.id?.toString(),
+      name: row.name || "",
+      slug: row.slug || "",
+      parentCategoryId: row.parent_category_id ? row.parent_category_id.toString() : null,
+      productCount: Number(row.product_count) ?? 0,
+      createdAt: new Date(row.created_at).toISOString(),
+    }));
+  } catch (error) {
+    console.error("Categories fetch error:", error);
+    return [];
+  }
+}
+
+export default async function AdminCategoriesPage() {
+  if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
+  await requireAdminPage();
+
+  const db = getDatabase();
+  const categories: CategoryRecord[] = await getCategories(db);
+
+  // Group by parent category (undefined first, then children)
+  const rootCategories = categories.filter((c: CategoryRecord) => !c.parentCategoryId);
+  const childCategories = categories.filter((c: CategoryRecord) => c.parentCategoryId);
+
+  return (
+    <>
+      <PageIntro eyebrow="Garieva Prince operations" title="Categories">
+        <p>Organize products into collections and manage category hierarchy.</p>
+      </PageIntro>
+      
+      <section className="page-content">
+        <div className="table-card" data-testid="categories-container">
+          <h2 role="heading" aria-level={1}>Category Hierarchy</h2>
+          
+          {rootCategories.length === 0 && childCategories.length === 0 ? (
+            <div className="content-card p-6">
+              <p>No categories yet. Create your first category below.</p>
+            </div>
+          ) : (
+            <>
+              {/* Root categories */}
+              {rootCategories.map((cat) => (
+                <CategoryRow 
+                  key={cat.id} 
+                  category={cat} 
+                  children={childCategories.filter((c: CategoryRecord) => c.parentCategoryId === cat.id)}
+                />
+              ))}
+              
+              {/* Fallback for rootless categories */}
+              {childCategories.length > 0 && (
+                <div style={{ marginTop: "1.5rem" }}>
+                  <h3 role="heading" aria-level={2}>Uncategorized</h3>
+                  {childCategories.map((cat) => (
+                    <CategoryRow 
+                      key={cat.id} 
+                      category={cat} 
+                      children={[]} 
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function CategoryRow({ category, children }: { category: CategoryRecord; children: CategoryRecord[] }) {
+  return (
+    <div className="category-item" data-testid={`category-${category.id}`}>
+      <Link 
+        href={`/admin/products?categoryId=${encodeURIComponent(category.slug)}`} 
+        className="category-row"
+        aria-label={`${category.name} category`}
+      >
+        <span className="category-name">
+          {category.name}
+          <small className="product-count">({category.productCount} products)</small>
+        </span>
+      </Link>
+      
+      {children.length > 0 && (
+        <div style={{ marginLeft: "1.5rem", borderTop: "1px dashed #e5e7eb" }}>
+          {children.map((child) => (
+            <CategoryRow key={child.id} category={child} children={[]} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

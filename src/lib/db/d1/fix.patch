@@ -1,0 +1,10 @@
+--- a/src/lib/db/d1/client.ts
++++ b/src/lib/db/d1/client.ts
+@@ -353,7 +353,9 @@ function createDatabaseClient(): DatabaseClient {
+     if (hasInitializedUsersTable) {
+-      const userColumns = localSql.database.exec("PRAGMA table_info(users)"[0]?.values ?? [];
++      // Get column info for users table - fixed array access
++      const result = localSql.database.exec("PRAGMA table_info(users)") as any;
++      const userColumns = result[0]?.values ?? [];
+       if (!userColumns.some((column: unknown[]) => column[1] === "show_wardrobe_publicly")) {
+*** diff --git a/src/lib/db/d1/client.ts b/src/lib/db/d1/client.ts

@@ -1,0 +1,449 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useParams } from 'next/navigation';
+import { toast, ToastContainer, toast as toastFn } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
+import dynamic from 'next/dynamic';
+
+// Dynamic import the CMS editor and media library to avoid SSR issues
+const ProductCmsEditor = dynamic(() => import('@/components/admin/cms/product-cms-editor'), { ssr: false });
+const R2MediaLibrary = dynamic(() => import('@/components/admin/media/r2-media-library'), { ssr: false });
+
+import PageIntro from '@/components/shared/page-intro';
+import Button from '@/components/ui/button';
+import Alert from '@/components/ui/alert';
+import { requireAdminPage } from '@/lib/auth/session';
+import { isCustomAuthConfigured } from '@/lib/auth/client';
+import type { ProductCmsData } from '@/components/admin/cms/product-cms-editor';
+
+// Types for product form data
+interface ProductFormData {
+  sku: string;
+  price: string;
+  stock_quantity: number | '';
+  is_active: boolean;
+}
+
+export default function ProductPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  
+  if (!isCustomAuthConfigured()) return <div>Not configured</div>;
+
+  // States
+  const [currentStep, setCurrentStep] = useState<1 | 2>(1);
+  const [activeTab, setActiveTab] = useState<'content' | 'info'>('content');
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState('');
+  const [auditLog, setAuditLog] = useState<Array<{ id: number; action: string; user: string; timestamp: string; details: string }>>([]);
+
+  // Form data states
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [longDescription, setLongDescription] = useState('');
+  const [shortCaption, setShortCaption] = useState('');
+  const [heroText, setHeroText] = useState('');
+  const [seoTitle, setSeoTitle] = useState('');
+  const [seoDescription, setSeoDescription] = useState('');
+  
+  // Product info form data
+  const [formData, setFormData] = useState<ProductFormData>({
+    sku: '',
+    price: '',
+    stock_quantity: '',
+    is_active: true,
+  });
+
+  // Selected media file
+  const [selectedMedia, setSelectedMedia] = useState<string | null>(null);
+
+  // Load product data if editing existing product
+  useEffect(() => {
+    if (id && id !== 'new') {
+      loadProduct(id!);
+    }
+  }, [id]);
+
+  const loadProduct = async (productId: string) => {
+    try {
+      console.log('Loading product:', productId);
+      // TODO: Implement actual product loading from database/API
+      // For now, we'll just log and reset form
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load product');
+    }
+  };
+
+  const addAuditEntry = (action: string, details: string) => {
+    setAuditLog(prev => [
+      { id: Date.now(), action, user: 'admin', timestamp: new Date().toISOString(), details },
+      ...prev
+    ]);
+  };
+
+  // Handle save across tabs
+  const handleSave = async () => {
+    try {
+      setIsSaving(true);
+      
+      // Validate required fields
+      if (!title.trim() || title.trim().length < 5) {
+        toastFn.error('Title is required (min 5 characters)');
+        return;
+      }
+      if (!description.trim()) {
+        toastFn.error('Description is required');
+        return;
+      }
+
+      // Add to audit log
+      addAuditEntry(
+        'product_update',
+        `Product "${title}" updated by admin`
+      );
+
+      console.log('Saving product with data:', { title, description, longDescription, seoTitle, seoDescription, shortCaption, heroText, formData });
+      
+      setSuccessMessage('Product saved successfully!');
+      
+      // Reset form after a delay
+      setTimeout(() => {
+        setCurrentStep(1);
+        setError(null);
+        setTitle('');
+        setDescription('');
+        setLongDescription('');
+        setSeoTitle('');
+        setSeoDescription('');
+        setShortCaption('');
+        setHeroText('');
+        setFormData({ sku: '', price: '', stock_quantity: '', is_active: true });
+        setSelectedMedia(null);
+      }, 3000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save product');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <PageIntro eyebrow="Garieva Prince operations" title={id === 'new' ? 'Add Product' : `Product: ${title || id}`}>
+        <p>Manage product details, content and media.</p>
+      </PageIntro>
+
+      {/* Success message */}
+      {successMessage && (
+        <Alert 
+          type="success" 
+          title="Success" 
+          message={successMessage} 
+          dismissible
+          onDismiss={() => setSuccessMessage('')}
+        />
+      )}
+
+      {/* Error message */}
+      {error && (
+        <Alert type="error" title="Error" message={error} />
+      )}
+
+      <section className="page-content">
+        <div style={{ display: 'grid', gridTemplateColumns: '3fr 1fr', gap: '2rem' }}>
+          
+          {/* Left column - Main editor */}
+          <div>
+            <div style={tabsContainerStyle}>
+              <button
+                type="button"
+                onClick={() => setActiveTab('content')}
+                className={`tab-btn ${activeTab === 'content' ? 'active' : ''}`}
+                aria-selected={activeTab === 'content'}
+              >
+                Content
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('info')}
+                className={`tab-btn ${activeTab === 'info' ? 'active' : ''}`}
+                aria-selected={activeTab === 'info'}
+              >
+                Product Info
+              </button>
+            </div>
+
+            {/* Content Tab */}
+            {activeTab === 'content' && (
+              <>
+                <ProductCmsEditor
+                  productId={id || 'new'}
+                  existingData={{
+                    title,
+                    description,
+                    long_description: longDescription,
+                    hero_text: heroText,
+                    short_caption: shortCaption,
+                    seo_title: seoTitle,
+                    seo_description: seoDescription,
+                  }}
+                  onSave={(data: ProductCmsData) => {
+                    setTitle(data.title);
+                    setDescription(data.description);
+                    setLongDescription(data.long_description);
+                    setHeroText(data.hero_text);
+                    setShortCaption(data.short_caption);
+                    setSeoTitle(data.seo_title);
+                    setSeoDescription(data.seo_description);
+                  }}
+                  isSaving={isSaving}
+                />
+              </>
+            )}
+
+            {/* Product Info Tab */}
+            {activeTab === 'info' && (
+              <div style={productInfoFormStyle}>
+                <h3>Product Information</h3>
+                
+                <div style={formGroupStyle}>
+                  <label htmlFor="sku" style={labelStyle}>SKU *</label>
+                  <Input
+                    id="sku"
+                    type="text"
+                    value={formData.sku}
+                    onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
+                    placeholder="Stock Keeping Unit"
+                    style={{ width: '100%', boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                <div style={formGroupStyle}>
+                  <label htmlFor="price" style={labelStyle}>Price (USD) *</label>
+                  <Input
+                    id="price"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formData.price}
+                    onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                    placeholder="0.00"
+                    style={{ width: '100%', boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                <div style={formGroupStyle}>
+                  <label htmlFor="stock_quantity" style={labelStyle}>Stock Quantity</label>
+                  <Input
+                    id="stock_quantity"
+                    type="number"
+                    min="0"
+                    value={formData.stock_quantity}
+                    onChange={(e) => setFormData({ ...formData, stock_quantity: e.target.value ? parseFloat(e.target.value) : '' })}
+                    placeholder="Number of items in stock"
+                    style={{ width: '100%', boxSizing: 'border-box' }}
+                  />
+                </div>
+
+                <div style={formGroupStyle}>
+                  <label htmlFor="isActive" style={labelStyle}>
+                    <input
+                      type="checkbox"
+                      id="isActive"
+                      checked={formData.is_active}
+                      onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
+                      style={{ width: '18px', height: '18px' }}
+                    />{' '}
+                    Active (enable to list product)
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* Media preview */}
+            <div style={mediaPreviewStyle}>
+              {selectedMedia && (
+                <>
+                  <h3>Selected Media</h3>
+                  <p>File: <strong>{selectedMedia}</strong></p>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Right column - Media Library */}
+          <aside style={mediaSidebarStyle}>
+            <h3>Product Media</h3>
+            <p style={{ fontSize: '0.875rem', color: '#6b7280', marginBottom: '2rem' }}>
+              Select images and videos to attach to this product. These will appear in the product gallery.
+            </p>
+
+            {/* R2 Media Library */}
+            <div style={mediaLibraryContainerStyle}>
+              <R2MediaLibrary 
+                selectedFileId={selectedMedia || undefined}
+                onFileSelect={(file) => {
+                  console.log('Selected file:', file);
+                  setSelectedMedia(file.name);
+                  toastFn.success(`Selected: ${file.name}`);
+                }}
+              />
+            </div>
+
+            {/* Legend */}
+            <div style={legendStyle}>
+              <p><strong>Legend:</strong></p>
+              <ul style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.875rem' }}>
+                <li>Blue highlight = Selected</li>
+                <li>Green checkmark = Available for product</li>
+                <li>Red X = Delete file</li>
+              </ul>
+            </div>
+
+            {/* Audit Log */}
+            {auditLog.length > 0 && (
+              <>
+                <h3 style={{ marginTop: '2rem' }}>Audit Log</h3>
+                <div style={auditLogContainerStyle}>
+                  {auditLog.map((entry) => (
+                    <div key={entry.id} style={auditEntryStyle}>
+                      <span style={{ color: '#6b7280', fontSize: '0.75rem' }}>{new Date(entry.timestamp).toLocaleString()}</span>
+                      <strong>{entry.action}</strong>
+                      <p style={{ margin: 0, fontSize: '0.875rem' }}>{entry.details}</p>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </aside>
+
+        </div>
+      </section>
+
+      {/* Action buttons */}
+      <style jsx>{`
+        .action-buttons {
+          margin-top: 2rem;
+          display: flex;
+          gap: 1rem;
+          justify-content: flex-end;
+        }
+        
+        .btn-primary, .btn-secondary {
+          padding: 0.5rem 1rem;
+          border-radius: 6px;
+          font-size: 0.875rem;
+          cursor: pointer;
+          border: none;
+          transition: all 0.2s;
+        }
+        
+        .btn-primary {
+          background-color: #3b82f6;
+          color: white;
+        }
+        
+        .btn-primary:hover {
+          background-color: #2563eb;
+        }
+        
+        .btn-primary[disabled] {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+        
+        .btn-secondary {
+          background-color: #e5e7eb;
+          color: #374151;
+        }
+        
+        .btn-secondary:hover {
+          background-color: #d1d5db;
+        }
+      `}</style>
+    </>
+  );
+}
+
+// Styles
+const tabsContainerStyle: React.CSSProperties = {
+  display: 'flex',
+  gap: '0.5rem',
+  marginBottom: '2rem',
+  borderBottom: '1px solid #e5e7eb',
+};
+
+const tabBtnStyle: React.CSSProperties = {
+  padding: '0.75rem 2rem',
+  border: 'none',
+  background: 'none',
+  fontSize: '0.875rem',
+  color: '#6b7280',
+  cursor: 'pointer',
+  borderBottom: '2px solid transparent',
+  transition: 'all 0.2s',
+};
+
+const productInfoFormStyle: React.CSSProperties = {
+  padding: '1.5rem',
+  backgroundColor: '#fff',
+  borderRadius: '8px',
+  border: '1px solid #e5e7eb',
+};
+
+const formGroupStyle: React.CSSProperties = {
+  marginBottom: '1.5rem',
+};
+
+const labelStyle: React.CSSProperties = {
+  display: 'block',
+  fontSize: '0.875rem',
+  fontWeight: 600,
+  color: '#374151',
+  marginBottom: '0.25rem',
+};
+
+const mediaPreviewStyle: React.CSSProperties = {
+  marginTop: '2rem',
+  padding: '1.5rem',
+  backgroundColor: '#f9fafb',
+  borderRadius: '8px',
+  border: '1px solid #e5e7eb',
+};
+
+const mediaSidebarStyle: React.CSSProperties = {
+  borderLeft: '1px solid #e5e7eb',
+  padding: '2rem',
+};
+
+const mediaLibraryContainerStyle: React.CSSProperties = {
+  height: '400px',
+  overflowY: 'auto' as const,
+};
+
+const legendStyle: React.CSSProperties = {
+  marginTop: '1rem',
+  fontSize: '0.875rem',
+  color: '#6b7280',
+};
+
+const auditLogContainerStyle: React.CSSProperties = {
+  marginTop: '1rem',
+  padding: '1rem',
+  backgroundColor: '#fffbeb',
+  borderRadius: '8px',
+  border: '1px solid #fcd34d',
+};
+
+const auditEntryStyle: React.CSSProperties = {
+  marginBottom: '1rem',
+  fontSize: '0.875rem',
+  color: '#374151',
+  padding: '0.5rem',
+  backgroundColor: 'white',
+  borderRadius: '4px',
+  borderLeft: '3px solid #fcd34d',
+};

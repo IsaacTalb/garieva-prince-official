@@ -1,0 +1,119 @@
+import { PageIntro } from "@/components/shared/page-intro";
+import { requireAdminPage } from "@/lib/auth/session";
+import { isCustomAuthConfigured } from "@/lib/auth/client";
+import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
+import Link from "next/link";
+
+interface InventoryRecord {
+  id: string;
+  productSku: string;
+  variant: string;
+  quantity: number;
+  location?: string;
+  lastUpdated: string;
+}
+
+export const metadata = { title: "Inventory" };
+
+async function getInventoryRecords(db: any): Promise<InventoryRecord[]> {
+  try {
+    const result = await db.sql`
+      SELECT 
+        id,
+        product_sku as productSku,
+        variant,
+        quantity,
+        location,
+        updated_at as lastUpdated
+      FROM inventory_items
+      ORDER BY product_sku, variant
+    `;
+    return result.rows.map((row: any) => ({
+      ...row,
+      id: row.id?.toString(),
+      productSku: row.product_sku?.toString() || "",
+      variant: row.variant?.toString() || "",
+      quantity: Number(row.quantity) ?? 0,
+      lastUpdated: new Date(row.last_updated).toISOString(),
+    }));
+  } catch (error) {
+    console.error("Inventory fetch error:", error);
+    return [];
+  }
+}
+
+export default async function AdminInventoryPage() {
+  if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
+  await requireAdminPage();
+
+  const db = getDatabase();
+  const records: InventoryRecord[] = await getInventoryRecords(db);
+
+  return (
+    <>
+      <PageIntro eyebrow="Garieva Prince operations" title="Inventory">
+        <p>Manage stock levels, variant tracking, and warehouse locations.</p>
+      </PageIntro>
+      
+      {records.length === 0 ? (
+        <section className="page-content">
+          <div className="content-card p-6">
+            <h2>No inventory records found</h2>
+            <p>The inventory system is ready but empty. Add items through the products administration or bulk import.</p>
+            <Link href="/admin/products" className="btn btn-secondary">
+              Go to Products
+            </Link>
+          </div>
+        </section>
+      ) : (
+        <section className="page-content">
+          <div className="table-card" data-testid="inventory-table">
+            <div className="table-header" role="heading" aria-level={2}>
+              Inventory Records ({records.length})
+            </div>
+            
+            <table 
+              className="admin-data-table" 
+              aria-label="Inventory items list"
+              data-testid="inventory-table"
+            >
+              <thead>
+                <tr>
+                  <th scope="col">SKU</th>
+                  <th scope="col">Variant</th>
+                  <th scope="col">Quantity</th>
+                  <th scope="col">Location</th>
+                  <th scope="col">Last Updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((record) => (
+                  <tr key={record.id}>
+                    <td data-testid={`sku-${record.id}`} aria-label={`${record.productSku} product`}>
+                      <code>{record.productSku}</code>
+                    </td>
+                    <td data-testid={`variant-${record.id}`}>
+                      {record.variant || "N/A"}
+                    </td>
+                    <td 
+                      data-testid={`quantity-${record.id}`}
+                      aria-label={`${record.quantity} items in stock`}
+                    >
+                      {record.quantity.toLocaleString()}
+                    </td>
+                    <td data-testid={`location-${record.id}`}>
+                      {record.location || "—"}
+                    </td>
+                    <td data-testid={`updated-${record.id}`}>
+                      {new Date(record.lastUpdated).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
