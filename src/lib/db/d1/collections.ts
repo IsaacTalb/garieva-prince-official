@@ -167,11 +167,6 @@ export async function getCollections(options?: {
   };
 }
 
-type CollectionItem = {
-  collection_id: string;
-  product_id: string;
-  position: number;
-};
 
 /**
  * Get collection products with pagination

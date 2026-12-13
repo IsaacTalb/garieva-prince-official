@@ -222,12 +222,6 @@ function generateOtpHtml(code: string): string {
 /**
  * Send OTP SMS (placeholder for future implementation)
  */
-export async function sendOtpSms({
-  to,
-  code,
-}: {
-  to: { phone: string; name?: string | null }[];
-  code: string;
-}): Promise<string> {
+export async function sendOtpSms(): Promise<string> {
   throw new Error("SMS OTP not yet implemented - Brevo is email-only");
 }

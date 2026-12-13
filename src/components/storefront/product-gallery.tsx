@@ -2,17 +2,15 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, X as CloseIcon, ZoomIn, Maximize } from "lucide-react";
+import { ChevronLeft, ChevronRight, X as CloseIcon, Maximize } from "lucide-react";
 
 interface ProductGalleryProps {
   images: string[];
-  onImageSelect?: (imageIndex: number) => void;
   className?: string;
 }
 
 export function ProductGallery({ 
   images = [], 
-  onImageSelect,
   className = "" 
 }: ProductGalleryProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);

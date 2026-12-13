@@ -198,8 +198,6 @@ export async function getDrops(options?: {
 export async function getActiveDrops(): Promise<Drop[]> {
   const db = getDatabase();
   
-  const now = new Date().toISOString();
-  
   const rows = await db`
     SELECT * FROM drops 
     WHERE deleted_at IS NULL 

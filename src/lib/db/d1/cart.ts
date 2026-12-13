@@ -1,6 +1,5 @@
 import "server-only";
 import { getDatabase } from "./client";
-import { requireUser } from "@/lib/auth/session";
 
 export type CartItem = {
   product_id: string;

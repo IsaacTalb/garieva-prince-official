@@ -1,6 +1,6 @@
 import "server-only";
 import { getDatabase } from "./client";
-import { getUserById, hasAdminRoleOfType, removeAdminRole as removeFromUsers } from "./users";
+import { getUserById } from "./users";
 
 export type AdminUser = {
   id: string;

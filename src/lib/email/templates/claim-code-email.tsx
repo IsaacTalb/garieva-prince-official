@@ -40,7 +40,7 @@ export function ClaimCodeEmailTemplate({
         </div>
         
         <div style={{ background: "#fef2f2", padding: 15, borderRadius: 8, margin: "20px 0", borderLeft: "4px solid #ef4444" }}>
-          <p style={{ margin: 0 }}><strong>⏰ Important:</strong> This code will expire in 24 hours.</p>
+          <p style={{ margin: 0 }}><strong>Important:</strong> This code expires on {expiryDate}.</p>
         </div>
         
         <p style={{ color: "#666", fontSize: 14, marginTop: 30 }}>

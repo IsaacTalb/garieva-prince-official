@@ -254,7 +254,7 @@ export async function createAdminRole({
       INSERT OR IGNORE INTO admins (id, user_id, role)
       VALUES (${userId}, ${userId}, ${role})
     `;
-  } catch (error) {
+  } catch {
     // Ignore if admin already exists for this user
   }
 }

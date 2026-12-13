@@ -38,7 +38,7 @@ export async function GET() {
       result.services.brevo = 'not configured (development mode)';
     }
     
-  } catch (error) {
+  } catch {
     // Health check failed
     return Response.json(
       { status: 'error', error: 'Health check failed' },

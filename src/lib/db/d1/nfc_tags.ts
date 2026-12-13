@@ -1,6 +1,5 @@
 import "server-only";
 import { getDatabase } from "./client";
-import { getProductById } from "./products";
 
 type NfcTag = {
   id: string;
@@ -92,11 +91,9 @@ export async function verifyNfcTagAssociation({
 export async function verifyNfcTagForItem({
   productId,
   serialNumber,
-  chipUid,
 }: {
   productId: string;
   serialNumber: string;
-  chipUid: string;
 }): Promise<{ chip_uid?: string; provisioning_status?: string } | null> {
   const db = getDatabase();
   
