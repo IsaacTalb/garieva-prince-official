@@ -9,9 +9,10 @@ type Props = {
   table?: "collections" | "drops";
   record?: Record<string, unknown>;
   products?: Option[];
+  open?: boolean;
 };
 
-export function CatalogEditor({ action, table, record, products = [] }: Props) {
+export function CatalogEditor({ action, table, record, products = [], open = false }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -86,9 +87,9 @@ export function CatalogEditor({ action, table, record, products = [] }: Props) {
   }
 
   return (
-    <details className={`admin-catalog-editor${isCreate ? " is-create" : ""}`}>
+    <details className={`admin-catalog-editor${isCreate ? " is-create" : ""}${action === "product" ? " admin-catalog-editor--product" : ""}`} open={open || undefined}>
       <summary className={isCreate ? "primary-link" : "outline-button"}>{editLabel}</summary>
-      <form className="admin-operation-form" onSubmit={submit}>
+      <form className="admin-operation-form admin-operation-form--editor" onSubmit={submit}>
         {["campaign", "product", "category"].includes(action) && <>
           <label>Name<input name="name" required maxLength={100} defaultValue={text("name")} /></label>
           <label>Slug<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={text("slug")} /></label>

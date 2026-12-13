@@ -13,6 +13,28 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   const record = id === "new" ? undefined : (await db`SELECT * FROM products WHERE id = ${id}`)[0];
   if (id !== "new" && !record) notFound();
   const media = record ? await db`SELECT id, alt_text, position FROM product_media WHERE product_id=${id} ORDER BY COALESCE(position,0),id` : [];
-  return <><PageIntro eyebrow="Catalog" title={record ? "Edit product" : "Create product"}><p>Changes use the authorized catalog workflow.</p></PageIntro><section className="page-content"><CatalogEditor action="product" record={record} />{record && <><R2MediaLibrary productId={id} /><MediaMetadataEditor productId={id} rows={media.map(row => ({ id: Number(row.id), alt: String(row.alt_text ?? ""), position: Number(row.position ?? 0) }))} /></>}</section></>;
+  return (
+    <>
+      <PageIntro eyebrow="Catalog" title={record ? "Edit product" : "Create product"}>
+        <p>Changes use the authorized catalog workflow.</p>
+      </PageIntro>
+      <section className="page-content admin-product-editor">
+        <CatalogEditor action="product" record={record} open />
+        {record && (
+          <>
+            <R2MediaLibrary productId={id} />
+            <MediaMetadataEditor
+              productId={id}
+              rows={media.map((row) => ({
+                id: Number(row.id),
+                alt: String(row.alt_text ?? ""),
+                position: Number(row.position ?? 0),
+              }))}
+            />
+          </>
+        )}
+      </section>
+    </>
+  );
 }
 

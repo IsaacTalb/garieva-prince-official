@@ -147,7 +147,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
       <div className="admin-main">
         <header className="admin-topbar">
-          <details className="admin-mobile-nav open" open>
+          <details className="admin-mobile-nav">
             <summary aria-label="Open administration menu"><Menu size={19} /></summary>
             <div className="admin-mobile-panel">
               <Link className="admin-mobile-brand" href="/admin">GP <span>Admin</span></Link>

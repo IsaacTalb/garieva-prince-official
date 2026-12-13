@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { homepageCoverSchema, type HomepageCoverSettings } from "@/schemas/homepage-cover";
 
-export function HomepageCoverForm({ initialSettings }: { initialSettings: HomepageCoverSettings }) {
+export function HomepageCoverForm({ initialSettings, available = true }: { initialSettings: HomepageCoverSettings; available?: boolean }) {
   const [mode, setMode] = useState(initialSettings.mode);
   const [launchAt, setLaunchAt] = useState(initialSettings.mode === "countdown" ? initialSettings.launchAt.slice(0, 16) : "");
   const [mediaUrl, setMediaUrl] = useState(initialSettings.mode === "media" ? initialSettings.mediaUrl : "");
@@ -43,7 +43,7 @@ export function HomepageCoverForm({ initialSettings }: { initialSettings: Homepa
 
   return (
     <form className="content-card sign-in-form homepage-cover-form" onSubmit={save}>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || !available}>
         <label>
           Cover mode
           <select value={mode} onChange={(event) => {

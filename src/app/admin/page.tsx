@@ -105,19 +105,75 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
       </PageIntro>
       <section className="page-content admin-dashboard">
         <section aria-labelledby="verified-operations">
-          <h2 id="verified-operations">Verified operations</h2>
-          <form method="get"><label>Receipts reviewed from<input type="date" name="from" defaultValue={operations.range.from} /></label><label>Through (inclusive)<input type="date" name="to" defaultValue={operations.range.to} /></label><button type="submit">Apply date range</button></form>
-          <dl>
-            <dt>Verified receipts (MMK)</dt><dd>{operations.verifiedReceipts === null ? "Unavailable" : formatCount(operations.verifiedReceipts)}</dd>
-            <dt>Approved-payment orders</dt><dd>{operations.paidOrders ?? "Unavailable"}</dd>
-            <dt>Failed confirmation emails</dt><dd>{operations.failedEmails ?? "Unavailable"}</dd>
-            <dt>Unexpired pending transfers</dt><dd>{operations.pendingTransfers ?? "Unavailable"}</dd>
-          </dl>
-          <p>Approved-payment orders include deposit-approved orders; they are not necessarily fully paid. Bank-verified receipts within the selected review dates (all time when blank). Other operational counts are current snapshots. Deposits count at their actual received amount; unpaid balances and delivery fees are excluded.</p>
-          <h3>NFC records (not live verification)</h3>
-          {operations.nfc ? <p>{operations.nfc.registered} registered tags; {operations.nfc.qaRecorded} recorded QA-passed tags. Reader disconnected; cryptographic authenticity remains unverified.</p> : <p>NFC storage unavailable. Authenticity unverified.</p>}
-          <h3>Recent admin activity</h3>
-          {operations.activity === null ? <p>Unavailable</p> : operations.activity.length === 0 ? <p>No recorded activity.</p> : <ul>{operations.activity.map(row => <li key={String(row.id)}>{String(row.created_at)} / {String(row.entity_type)} / {String(row.action)}</li>)}</ul>}
+          <div className="admin-section-heading">
+            <div>
+              <p className="eyebrow">Verified data</p>
+              <h2 id="verified-operations">Operations</h2>
+            </div>
+            <span><CheckCircle2 size={15} /> Database snapshot</span>
+          </div>
+          <form method="get" className="admin-date-filter">
+            <label>
+              Receipts reviewed from
+              <input type="date" name="from" defaultValue={operations.range.from} />
+            </label>
+            <label>
+              Through (inclusive)
+              <input type="date" name="to" defaultValue={operations.range.to} />
+            </label>
+            <button type="submit" className="outline-button">Apply date range</button>
+          </form>
+          <div className="admin-operations-grid">
+            <article className="admin-operation-metric">
+              <span className="admin-dashboard-icon"><Package size={18} /></span>
+              <div><p>Verified receipts</p><strong>{operations.verifiedReceipts === null ? "Unavailable" : formatCount(operations.verifiedReceipts)}</strong><small>MMK</small></div>
+            </article>
+            <article className="admin-operation-metric">
+              <span className="admin-dashboard-icon"><CheckCircle2 size={18} /></span>
+              <div><p>Approved-payment orders</p><strong>{operations.paidOrders ?? "Unavailable"}</strong><small>Current snapshot</small></div>
+            </article>
+            <article className="admin-operation-metric">
+              <span className="admin-dashboard-icon"><CircleAlert size={18} /></span>
+              <div><p>Failed confirmation emails</p><strong>{operations.failedEmails ?? "Unavailable"}</strong><small>Current snapshot</small></div>
+            </article>
+            <article className="admin-operation-metric">
+              <span className="admin-dashboard-icon"><ShoppingBag size={18} /></span>
+              <div><p>Unexpired pending transfers</p><strong>{operations.pendingTransfers ?? "Unavailable"}</strong><small>Current snapshot</small></div>
+            </article>
+          </div>
+          <p className="admin-operation-note">
+            Approved-payment orders include deposit-approved orders; they are not necessarily fully paid.
+            Bank-verified receipts use the selected review dates, or all time when blank.
+            Deposits count at their actual received amount; unpaid balances and delivery fees are excluded.
+          </p>
+          <div className="admin-verification-grid">
+            <article className="admin-verification-card">
+              <p className="eyebrow">NFC records</p>
+              <h3>Reader status</h3>
+              {operations.nfc
+                ? <p><strong>{operations.nfc.registered}</strong> registered tags; <strong>{operations.nfc.qaRecorded}</strong> recorded QA-passed tags.</p>
+                : <p>NFC storage unavailable.</p>}
+              <span className="admin-settings-status">Reader disconnected</span>
+              <p>Cryptographic authenticity remains unverified.</p>
+            </article>
+            <article className="admin-verification-card">
+              <p className="eyebrow">Audit trail</p>
+              <h3>Recent admin activity</h3>
+              {operations.activity === null
+                ? <p>Unavailable</p>
+                : operations.activity.length === 0
+                  ? <p>No recorded activity.</p>
+                  : <ul className="admin-activity-list">
+                      {operations.activity.map((row) => (
+                        <li key={String(row.id)}>
+                          <span>{String(row.entity_type)}</span>
+                          <strong>{String(row.action)}</strong>
+                          <small>{String(row.created_at)}</small>
+                        </li>
+                      ))}
+                    </ul>}
+            </article>
+          </div>
         </section>
         {storageNeedsReview && (
           <aside className="admin-schema-notice" role="status">
