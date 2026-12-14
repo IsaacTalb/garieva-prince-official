@@ -20,7 +20,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   if (id !== "new" && !record) notFound();
   const media = record ? await db`SELECT id, alt_text, position FROM product_media WHERE product_id=${id} ORDER BY COALESCE(position,0),id` : [];
   const colorways = record ? (await db`SELECT DISTINCT color_name FROM product_variants
-    WHERE product_id=${id} AND color_name IS NOT NULL AND TRIM(color_name) <> '' ORDER BY color_name`
+    WHERE product_id=${id} AND is_active=1 AND color_name IS NOT NULL AND TRIM(color_name) <> '' ORDER BY color_name`
   ).map((row) => String(row.color_name)) : [];
   const variants = record ? await db`SELECT id, product_id, size, color_name, color_hex, stock, price, is_active
     FROM product_variants WHERE product_id = ${id}
@@ -40,7 +40,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
             <ProductSizeChartEditor productId={id} chart={sizeChart} />
             <section className="content-card" aria-label="Size and color availability">
               <h2>Size and color availability</h2>
-              <p>Update variant details or visibility separately from inventory levels.</p>
+              <p>Keep one product listing. Add a variant for each color and size, then assign its photos in the gallery above. Adjust existing quantities below.</p>
               <CatalogEditor action="variant" products={[{ id, name: String(record.name) }]} />
               {variants.length === 0 ? <p>No size or color variants have been added.</p> : <ul style={{ paddingInlineStart: 20 }}>
                 {variants.slice(0, 100).map((variant) => (

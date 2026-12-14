@@ -220,38 +220,33 @@
   .purchase { border-radius: 12px 12px 0 0; }
 }
 
-/* A bounded, static particle field behind photography, not the product page. */
-.gallery {
-  position: relative;
+/* A compact colorway wash stays behind the main photograph, never the thumbnails. */
+.stage {
   isolation: isolate;
+  background: transparent;
 }
-.gallery::before {
+.stage::before {
   content: "";
   pointer-events: none;
   position: absolute;
   z-index: -1;
-  inset: -9px -9px 0;
-  --pdp-particle: color-mix(in srgb, var(--pdp-color, #b0aeaa) 72%, #7e7b76);
-  background:
-    radial-gradient(circle at 6px 9px, color-mix(in srgb, var(--pdp-particle) 45%, transparent) 0 1px, transparent 1.8px) 2px 3px / 23px 29px,
-    radial-gradient(circle at 17px 7px, color-mix(in srgb, var(--pdp-particle) 32%, transparent) 0 1.4px, transparent 2.4px) 0 0 / 41px 53px,
-    radial-gradient(circle at 9px 25px, color-mix(in srgb, var(--pdp-particle) 20%, transparent) 0 2px, transparent 4px) 0 0 / 71px 83px;
-  mask-image: radial-gradient(ellipse at center, transparent 22%, #000 60%, transparent 79%);
+  inset: 17% 14% 19% 16%;
+  border-radius: 52% 48% 58% 42% / 43% 56% 44% 57%;
+  background: linear-gradient(150deg, #fff4, transparent 65%), var(--pdp-color, #b0aeaa);
+  opacity: .58;
+  filter: blur(clamp(8px, 1.25vw, 18px));
 }
-.stage { background: transparent; }
 @media (max-width: 767px) {
-  .gallery::before { inset: -5px -5px 0; }
+  .stage::before { inset: 18% 13% 19% 16%; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .gallery::before { animation: none; transition: none; }
+@media (prefers-reduced-transparency: reduce) {
+  .stage::before {
+    background: #eae6df;
+    background: color-mix(in srgb, var(--pdp-color, #b0aeaa) 34%, #f8f6f3);
+    opacity: 1;
+    filter: none;
+  }
 }
-
-.galleryNotice {
-  margin: 0 0 8px;
-  padding: 8px 10px;
-  border: 1px solid #e3ded7;
-  border-radius: 8px;
-  background: #faf8f4;
-  color: #3d352b;
-  font-size: .875rem;
+@media (forced-colors: active) {
+  .stage::before { display: none; }
 }

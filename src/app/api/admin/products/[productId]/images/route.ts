@@ -1,8 +1,9 @@
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import {
-  deleteProductImage, getProductImages, registerPublishedProductImage, reorderProductImages,
+  deleteProductImage, getProductImageById, getProductImages, registerPublishedProductImage, reorderProductImages,
   setPrimaryProductImage, updateProductImage,
 } from "@/lib/db/d1/product_images";
+import { resolveGalleryColor } from "@/lib/admin/product-gallery-validation";
 import { prepareProductMedia } from "@/lib/admin/prepare-product-media";
 import { headPublicProductFile, listPublicProductFiles } from "@/lib/r2/product-media-bucket";
 import { isProductAssetKey, productImagePath, publishedProductKey } from "@/lib/r2/public-product-assets";
@@ -63,6 +64,11 @@ export async function POST(request: Request, { params }: RouteContext) {
   try {
     const { productId } = await params;
     const { actorId, name, db, isActive } = await authorizeMedia(productId, request);
+    async function validateColor(value: string | null | undefined) {
+      const options = await db`SELECT DISTINCT color_name FROM product_variants
+        WHERE product_id = ${productId} AND is_active = 1 AND color_name IS NOT NULL ORDER BY color_name`;
+      return resolveGalleryColor(options.map(({ color_name }) => String(color_name)), value);
+    }
     const contentType = request.headers.get("content-type");
     if (contentType === "application/json" || contentType?.startsWith("application/json;")) {
       const bytes = await limitedBytes(request, 16_384);
@@ -73,24 +79,29 @@ export async function POST(request: Request, { params }: RouteContext) {
       const value = parsed.data;
       if (value.action === "publish_draft") {
         if (!isActive) throw new MediaError("Make this product visible before publishing drafts.", 409);
+        const draft = await getProductImageById(productId, value.id);
+        if (!draft) throw new MediaError("Gallery asset not found.", 404);
+        await validateColor(draft.color_variant);
         const image = await publishProductImageDraft(productId, value.id, actorId, name);
         return mediaResponse(true, "Media published. It is visible when the product is live.", image);
       }
       if (value.action === "register") {
+        const color = await validateColor(value.color_variant);
         const url = await inspectPublicAsset(productId, value.url, value.media_type);
         const thumbnail = value.thumbnail_url ? await inspectPublicAsset(productId, value.thumbnail_url, "image") : null;
         const image = await registerPublishedProductImage({
           product_id: productId, media_type: value.media_type, url,
-          alt_text: value.alt_text, thumbnail_url: thumbnail, color_variant: value.color_variant,
+          alt_text: value.alt_text, thumbnail_url: thumbnail, color_variant: color,
         });
         if (!image) throw new MediaError("Asset already attached, product unavailable, or the gallery is full.", 409);
         const logged = await logProductMedia(actorId, "created", image.id, `Attached published gallery media to ${name}`);
         return mediaResponse(true, logged ? "Published asset attached." : "Asset attached. Activity logging failed.", image, 201);
       }
       if (value.action === "metadata") {
+        const color = value.color_variant === undefined ? undefined : await validateColor(value.color_variant);
         const thumbnail = value.thumbnail_url ? await inspectPublicAsset(productId, value.thumbnail_url, "image") : value.thumbnail_url;
         const image = await updateProductImage(productId, value.id, {
-          alt_text: value.alt_text, color_variant: value.color_variant, thumbnail_url: thumbnail,
+          alt_text: value.alt_text, color_variant: color, thumbnail_url: thumbnail,
         });
         if (!image) throw new MediaError("Gallery asset not found.", 404);
         const logged = await logProductMedia(actorId, "updated", value.id, `Updated product media metadata for ${name}`);
@@ -114,21 +125,23 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
 
     if (!isAssetMime(contentType ?? undefined)) throw new MediaError("Choose a JPEG, PNG, WebP, GIF, MP4, or WebM file.", 415);
+    const { searchParams } = new URL(request.url);
+    const color = await validateColor(searchParams.get("color"));
     const bytes = await limitedBytes(request, maxProductAssetBytes);
     const asset = validateAsset(bytes, contentType);
     if (!asset) throw new MediaError("The file header does not match the selected media format.", 400);
     const id = crypto.randomUUID();
-    if (new URL(request.url).searchParams.get("publish") === "1") {
+    if (searchParams.get("publish") === "1") {
       if (!isActive) throw new MediaError("Make this product visible or upload as a private draft.", 409);
       const [room] = await db`SELECT 1 WHERE (SELECT COUNT(*) FROM product_images WHERE product_id=${productId}) < 100`;
       if (!room) throw new MediaError("The product gallery is full.", 409);
       const media = await prepareProductMedia(productId, id, bytes, asset.mime);
       const [attached] = await db.batch([
-        { query: `INSERT INTO product_images (id,product_id,media_type,url,thumbnail_url,sort_order)
-          SELECT ?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1)+1 FROM product_images WHERE product_id=?)
+        { query: `INSERT INTO product_images (id,product_id,media_type,url,thumbnail_url,color_variant,sort_order)
+          SELECT ?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1)+1 FROM product_images WHERE product_id=?)
           WHERE EXISTS (SELECT 1 FROM products WHERE id=? AND is_active=1)
             AND (SELECT COUNT(*) FROM product_images WHERE product_id=?) < 100`,
-          params: [id, productId, media.media_type, media.url, media.thumbnail_url, productId, productId, productId] },
+          params: [id, productId, media.media_type, media.url, media.thumbnail_url, color, productId, productId, productId] },
         { query: `INSERT INTO admin_activity_log (id,admin_user_id,action,entity_type,entity_id,summary)
           SELECT ?,?,'created','product_image',id,? FROM product_images WHERE id=? AND product_id=?`,
           params: [crypto.randomUUID(), actorId, `Uploaded storefront media for ${name}`.slice(0, 500), id, productId] },
@@ -160,9 +173,9 @@ export async function POST(request: Request, { params }: RouteContext) {
         CacheControl: "private, no-store", ContentLength: bytes.byteLength,
       }));
       await db.batch([
-        { query: `INSERT INTO product_images (id,product_id,media_type,url,sort_order)
-          VALUES (?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1) + 1 FROM product_images WHERE product_id=?))`,
-          params: [id, productId, asset.media, previewPath(productId, id), productId] },
+        { query: `INSERT INTO product_images (id,product_id,media_type,url,color_variant,sort_order)
+          VALUES (?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1) + 1 FROM product_images WHERE product_id=?))`,
+          params: [id, productId, asset.media, previewPath(productId, id), color, productId] },
         { query: "UPDATE product_media_staging SET state='ready' WHERE id=? AND product_id=? AND state='reserved'",
           params: [id, productId] },
       ]);

@@ -14,19 +14,23 @@ export function getMediaType(file: File) {
   return types[file.name.split(".").at(-1)?.toLowerCase() ?? ""] ?? "";
 }
 
-export async function stageCreatedCatalogAsset({ action, table, id, file, quiet = false, publish = false }: {
+export async function stageCreatedCatalogAsset({ action, table, id, file, quiet = false, publish = false, color }: {
   action: "product" | "campaign";
   table?: "collections" | "drops";
   id: string;
   file: File;
   quiet?: boolean;
   publish?: boolean;
+  color?: string;
 }) {
   if (action === "campaign" && !table) throw new Error("The campaign type is missing.");
   const mediaType = getMediaType(file);
   if (!mediaType || file.size < 1 || file.size > limit) throw new Error("Choose a supported file up to 5 MiB.");
+  const productParams = new URLSearchParams();
+  if (publish) productParams.set("publish", "1");
+  if (color) productParams.set("color", color);
   const endpoint = action === "product"
-    ? `/api/admin/products/${encodeURIComponent(id)}/images${publish ? "?publish=1" : ""}`
+    ? `/api/admin/products/${encodeURIComponent(id)}/images${productParams.size ? `?${productParams}` : ""}`
     : `/api/admin/campaign-cover/draft?${new URLSearchParams({ kind: table!, id })}`;
   const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": mediaType }, body: file })
     .catch(() => { throw new UnconfirmedUploadError("Upload could not be confirmed. Check the gallery before adding this file again."); });
@@ -62,14 +66,14 @@ export async function publishProductDraft(productId: string, id: string) {
 }
 
 export async function runProductUploads(id: string, entries: ProductUpload[], publish: boolean,
-  update: (key: string, status: UploadStatus, message?: string) => void) {
+  update: (key: string, status: UploadStatus, message?: string) => void, color?: string) {
   const ready = entries.filter(({ status }) => status === "queued" || status === "failed");
   let needsReview = entries.some(({ status }) => status === "unconfirmed" || status === "private");
   let failed = false;
   for (const { key, file } of ready) {
     update(key, "uploading", publish ? "Uploading and attaching to the storefront…" : "Uploading privately…");
     try {
-      const idHeader = await stageCreatedCatalogAsset({ action: "product", id, file, quiet: true, publish });
+      const idHeader = await stageCreatedCatalogAsset({ action: "product", id, file, quiet: true, publish, color });
       if (!idHeader) throw new UnconfirmedUploadError("Upload returned no gallery record. Refresh the gallery before trying again.");
       update(key, "done", publish ? "Attached to the storefront" : "Saved as a private draft");
     } catch (cause) {

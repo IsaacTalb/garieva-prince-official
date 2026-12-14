@@ -6,30 +6,22 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { AddToCart } from "@/components/checkout/add-to-cart";
 import { LiquidMaterial, LiquidSecondaryAction, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
 import { RestockNotificationForm } from "./restock-notification-form";
-import { colorKey, mediaForColor, type DetailMedia } from "./product-detail-data";
+import { colorKey, mediaForColor, sizeForColor, sizesForColor, type DetailMedia, type DetailVariant } from "./product-detail-data";
 import { measurementFields, type ProductSizeChart } from "@/schemas/product-size-chart";
 import styles from "./product-detail.module.css";
 import { useProductGallerySwipe } from "./product-gallery-swipe";
 
-type Variant = {
-  id: string;
-  size: string | null;
-  colorName: string | null;
-  colorHex: string | null;
-  stock: number;
-  price: number;
-};
 type Product = {
   id: string;
   name: string;
   description: string;
   price: number;
   stock: number;
-  variants: Variant[];
+  variants: DetailVariant[];
 };
 type Palette = { key: string; label: string; hex: string; inStock: boolean };
 
-function colorPalette(variants: Variant[]): Palette[] {
+function colorPalette(variants: DetailVariant[]): Palette[] {
   const groups = new Map<string, Palette>();
   for (const variant of variants) {
     const key = colorKey(variant.colorName);
@@ -73,16 +65,16 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   }, []);
 
   const colors = colorPalette(product.variants);
-  const sizes = product.variants.filter((variant) => colorKey(variant.colorName) === activeColor);
+  const sizes = sizesForColor(product.variants, activeColor);
   const selected = sizes.find((variant) => variant.id === variantId) ?? sizes[0];
   const displayColor = hoverColor ?? activeColor;
   const previewing = displayColor !== activeColor;
   const previewLabel = colors.find(({ key }) => key === displayColor)?.label;
-  const matchingMedia = colors.some((color) => color.key)
-    ? mediaForColor(gallery, displayColor, fallback)
+  const activePalette = colors.find(({ key }) => key === activeColor);
+  const exactOnly = colors.length > 1;
+  const visibleMedia = colors.some((color) => color.key)
+    ? mediaForColor(gallery, displayColor, fallback, { exactOnly })
     : gallery.length ? gallery : fallback ? [fallback] : [];
-  const showingAnotherColor = matchingMedia.length === 0 && gallery.length > 0;
-  const visibleMedia = showingAnotherColor ? gallery : matchingMedia;
   const media = visibleMedia.find((asset) => asset.id === selectedMedia) ?? visibleMedia[0];
   const activeMediaIndex = media ? visibleMedia.indexOf(media) : -1;
   const canSwipe = visibleMedia.length > 1 && media?.media_type !== "video";
@@ -98,12 +90,10 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   const available = product.variants.length ? Boolean(selected && selected.stock > 0) : product.stock > 0;
   const tint = colors.find(({ key }) => key === displayColor)?.hex || "#eeeeec";
   const chartFields = measurementFields.filter((field) => sizeChart?.rows.some((row) => row[field] !== null));
-  const publishedSizes = [...new Set(product.variants.flatMap(({ size }) => size ? [size] : []))];
+  const publishedSizes = [...new Set(sizes.flatMap(({ size }) => size ? [size] : []))];
 
   function chooseColor(key: string) {
-    const options = product.variants.filter((variant) => colorKey(variant.colorName) === key);
-    const preferred = options.find((variant) => variant.size === selected?.size && variant.stock > 0) ??
-      options.find((variant) => variant.stock > 0) ?? options.find((variant) => variant.size === selected?.size) ?? options[0];
+    const preferred = sizeForColor(product.variants, key, selected);
     setActiveColor(key);
     setHoverColor(null);
     setVariantId(preferred?.id ?? "");
@@ -114,7 +104,6 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   return (
     <article className={styles.detail} style={{ "--pdp-color": tint, "--pdp-bar-height": barHeight ? `${barHeight}px` : undefined } as CSSProperties}>
       <section className={styles.gallery} aria-label="Product media">
-        {showingAnotherColor && <p className={styles.galleryNotice} role="status">No photos for this color yet. Showing other colorways.</p>}
         <div className={styles.stage} data-swipe-enabled={canSwipe ? "true" : undefined}
           onPointerDown={swipe.onPointerDown} onPointerMove={swipe.onPointerMove} onPointerUp={swipe.onPointerUp}
           onPointerCancel={swipe.onPointerCancel} onLostPointerCapture={swipe.onLostPointerCapture} onPointerLeave={swipe.onPointerLeave}
@@ -122,7 +111,7 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
           <div className={styles.swipeLayer} ref={swipeLayer}>
           {!media ? (
             <div className={styles.placeholder}><ShoppingBag aria-hidden="true" size={48} strokeWidth={1} />
-              <p>No published photos for this product yet.</p></div>
+              <p role="status">{previewLabel && displayColor ? `No published photos for ${previewLabel} yet.` : "No published photos for this product yet."}</p></div>
           ) : media.media_type === "video" ? (
             <video key={`${media.id}:${media.id === playedMedia}`} className={styles.stageAsset} src={media.url}
               poster={media.thumbnail_url ?? undefined} controls muted playsInline
@@ -184,7 +173,6 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
             <button type="button" key={color.key} aria-pressed={color.key === activeColor}
               aria-label={color.inStock ? color.label : `Preview ${color.label}, sold out`}
               onMouseEnter={() => setHoverColor(color.key)} onMouseLeave={() => setHoverColor(null)}
-              onFocus={() => setHoverColor(color.key)} onBlur={() => setHoverColor(null)}
               onClick={() => chooseColor(color.key)}>
               {color.hex && <span aria-hidden="true" className={styles.swatch} style={{ backgroundColor: color.hex }} />}
               {color.label}{!color.inStock && <span className={styles.soldOut}>Sold out</span>}
@@ -198,10 +186,10 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
           <div className={styles.purchaseOptions}>
             <strong aria-label="Price">{price.toLocaleString("en-US")} MMK</strong>
             {sizes.length > 0 && (
-              <label className={styles.size}>Size
+              <label className={styles.size}>{activePalette?.key ? `Size · ${activePalette.label}` : "Size"}
                 <select value={selected?.id ?? ""} onChange={(event) => setVariantId(event.currentTarget.value)}>
                   {sizes.map((variant) => <option key={variant.id} value={variant.id}>
-                    {variant.size || "Standard"}{variant.stock <= 0 ? " · Sold out" : ""}
+                    {variant.size || "Standard"} · {variant.stock <= 0 ? "Sold out" : `${variant.stock.toLocaleString("en-US")} in stock`}
                   </option>)}
                 </select>
               </label>
@@ -251,7 +239,7 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
             {chartFields.map((field) => <td key={field}>{row[field] ?? "—"}</td>)}
           </tr>)}</tbody>
         </table> : <p>{publishedSizes.length
-          ? `Garment measurements are not listed. Available size labels: ${publishedSizes.join(", ")}.`
+          ? `Garment measurements are not listed. Size labels for this option: ${publishedSizes.join(", ")}.`
           : "No size labels or garment measurements are listed for this piece."}</p>}
         <p><a className="text-link" href="mailto:support@garievaprince.com">Ask support about fit</a></p>
         <form method="dialog"><button type="submit" autoFocus className="outline-button">Close</button></form>

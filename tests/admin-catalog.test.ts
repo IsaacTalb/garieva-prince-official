@@ -317,6 +317,29 @@ test("variant color swatches inherit and update across sizes of one product only
   }
 });
 
+test("admin variants keep independent starting quantities and reject duplicate color/size combinations", async () => {
+  const { database, execute, query, sqlite } = await createDatabase();
+  try {
+    execute("INSERT INTO products (id,name,slug,price) VALUES (?,?,?,?)", ["jacket", "Jacket", "jacket", 100]);
+    const add = (id: string, color: string, size: string, initialStock: number) => saveCatalogOperation(
+      database, "actor", parseCatalogInput({ action: "variant", productId: "jacket", color, size, initialStock, price: null, active: true }), id,
+    );
+    assert.equal(await add("black-m", "Black", "M", 14), true);
+    assert.equal(await add("blue-m", "Blue", "M", 16), true);
+    assert.equal(await add("blue-xl", "Blue", "XL", 20), true);
+    assert.equal(await add("duplicate", " blue ", "m", 99), false);
+    assert.deepEqual(query("SELECT id,stock FROM product_variants ORDER BY id"), [
+      { id: "black-m", stock: 14 }, { id: "blue-m", stock: 16 }, { id: "blue-xl", stock: 20 },
+    ]);
+    assert.equal(await saveCatalogOperation(database, "actor", parseCatalogInput({
+      action: "variant", id: "black-m", productId: "jacket", color: "Blue", size: "M", price: null, active: true,
+    })), false);
+    assert.equal(catalogAdminInput.safeParse({
+      action: "variant", id: "blue-m", productId: "jacket", color: "Blue", size: "M", initialStock: 99, price: null, active: true,
+    }).success, false);
+  } finally { sqlite.close(); }
+});
+
 test("catalog generates collision-safe handles and preserves them when names change", async () => {
   const { database, query, sqlite } = await createDatabase();
   try {

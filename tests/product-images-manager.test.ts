@@ -6,7 +6,7 @@ import {
   registerPublishedProductImageWith, reorderProductImagesWith, setPrimaryProductImageWith,
 } from "../src/lib/admin/product-gallery-queries";
 import {
-  canonicalPublicUrl, limitedBytes, maxProductAssetBytes, previewPath, validateAsset,
+  canonicalPublicUrl, limitedBytes, maxProductAssetBytes, previewPath, validateAsset, resolveGalleryColor,
 } from "../src/lib/admin/product-gallery-validation";
 
 type Value = string | number | null;
@@ -108,4 +108,15 @@ test("only explicitly supported staged product formats resolve to normalized pub
     output: async () => ({ response: () => new Response("GIF89a000000", { headers: { "content-type": "image/webp" } }) }),
   }) }) };
   await assert.rejects(normalizeProductImage(noTransform, source, false), /Invalid normalized image/);
+});
+
+test("gallery media requires an existing color for multicolor products and canonicalizes spelling", () => {
+  const colors = [" Black ", "Blue", "blue", ""];
+  assert.equal(resolveGalleryColor(colors, " bLuE "), "Blue");
+  assert.equal(resolveGalleryColor(colors, "BLACK"), "Black");
+  assert.throws(() => resolveGalleryColor(colors, null), /Choose an existing product colorway/);
+  assert.throws(() => resolveGalleryColor(colors, "Red"), /belongs to this product/);
+  assert.equal(resolveGalleryColor([" Blue ", "BLUE"], undefined), null);
+  assert.equal(resolveGalleryColor([], undefined), null);
+  assert.throws(() => resolveGalleryColor([], "Blue"), /belongs to this product/);
 });

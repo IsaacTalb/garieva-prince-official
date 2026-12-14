@@ -91,18 +91,32 @@ export function combinedProductGallery(
   return gallery;
 }
 
+export type DetailVariant = {
+  id: string; size: string | null; colorName: string | null; colorHex: string | null; stock: number; price: number;
+};
+
+export function sizesForColor<T extends DetailVariant>(variants: T[], color: string) {
+  return variants.filter((variant) => colorKey(variant.colorName) === colorKey(color));
+}
+
+export function sizeForColor<T extends DetailVariant>(variants: T[], color: string, previous?: T) {
+  const options = sizesForColor(variants, color);
+  return (previous && options.find((variant) => colorKey(variant.size) === colorKey(previous.size))) ??
+    options.find((variant) => variant.stock > 0) ?? options[0];
+}
+
 export function mediaForColor(
   media: DetailMedia[],
   color: string,
   fallback: DetailMedia | null,
+  { exactOnly = false }: { exactOnly?: boolean } = {},
 ): DetailMedia[] {
-  if (color) {
-    const exact = media.filter((asset) => colorKey(asset.color_variant) === color);
-    if (exact.length) return exact;
-  }
-  const shared = media.filter((asset) => !colorKey(asset.color_variant));
-  if (shared.length) return shared;
-  return fallback ? [fallback] : [];
+  const key = colorKey(color);
+  const exact = media.filter((asset) => colorKey(asset.color_variant) === key);
+  if (exact.length || exactOnly) return exact;
+  const untagged = media.filter((asset) => !colorKey(asset.color_variant));
+  if (untagged.length) return untagged;
+  return fallback && !colorKey(fallback.color_variant) ? [fallback] : [];
 }
 
 export function colorwayContrast(hex: string) {

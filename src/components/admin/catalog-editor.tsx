@@ -53,7 +53,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
     product: "Set the storefront identity, price and visibility. Stock is managed separately.",
     drop: "Prepare the storefront listing and specify its release time.",
     collection: "Set up a storefront grouping for related products.",
-    variant: "Define the color and size for an existing product. Set quantity in Inventory.",
+    variant: "Add a size to a product color and set its starting quantity.",
     category: "Edit the name and visibility of this category.",
   };
 
@@ -80,7 +80,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
         break;
       case "variant":
         payload = { ...payload, productId: record ? text("product_id") : read("productId"), size: read("size"), color: read("color"), colorHex: colorHex.trim() || undefined,
-          price: read("price") ? Number(read("price")) : null, active: form.has("active") };
+          price: read("price") ? Number(read("price")) : null, initialStock: record ? undefined : Number(read("initialStock")), active: form.has("active") };
         break;
       case "grant_role":
         payload = { action, email: read("email"), role: read("role") };
@@ -176,15 +176,16 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
           </select></label>
         </div></fieldset>}
         {(action === "assignment" || (action === "variant" && !record)) &&
-          <label>Product<select name="productId" required defaultValue="">
+          <label>Product<select name="productId" required defaultValue={action === "variant" && products.length === 1 ? products[0].id : ""}>
             <option value="" disabled>Select product</option>
             {products.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select></label>}
         {action === "assignment" && <label><input type="checkbox" name="remove" /> Remove assignment</label>}
         {action === "variant" && <fieldset className={styles.group}><legend>Variant options</legend><p>Inventory variants use their product’s URL handle.</p><div className={styles.grid}>
           <label>Size<input name="size" maxLength={50} defaultValue={text("size")} /></label>
+          {isCreate && <label>Starting quantity<input name="initialStock" type="number" min={0} max={1000000} defaultValue={0} required /></label>}
           <label>Colorway name<input name="color" maxLength={50} defaultValue={text("color_name")} placeholder="e.g. Midnight Blue" /></label>
-          <label>Custom swatch (hex)<input value={colorHex} onChange={(event) => setColorHex(event.currentTarget.value)} maxLength={7} pattern="#[0-9a-fA-F]{6}" placeholder={text("color_hex") || "#222222"} /><small>Optional. An override applies to every size with this colorway name.</small></label>
+          <label>Custom swatch (hex)<input value={colorHex} onChange={(event) => setColorHex(event.currentTarget.value)} maxLength={7} pattern="#[0-9a-fA-F]{6}" placeholder={text("color_hex") || "#222222"} /><small>Pick once per color. The swatch also sets the glow behind its photos. Other sizes inherit it.</small></label>
           <label>Pick a swatch<input type="color" value={/^#[0-9a-f]{6}$/i.test(colorHex) ? colorHex : /^#[0-9a-f]{6}$/i.test(text("color_hex")) ? text("color_hex") : "#222222"} onChange={(event) => setColorHex(event.currentTarget.value)} /></label>
           {record && <p>Availability: {Number(record.stock) === 0 ? "Sold out" : `${Number(record.stock)} in stock`}. To update quantity, use the stock editor. Hiding a variant does not change its stock.</p>}
           <label><input type="checkbox" name="active" defaultChecked={record ? Number(record.is_active) === 1 : true} /> Visible in shop</label>
@@ -202,7 +203,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
         {isAssetCreate && <fieldset className={styles.group}>
           <legend>Storefront media</legend>
           {action === "product" ? <>
-            <p>Choose photos, GIFs, or short videos. Files are attached automatically when you create a visible product with storefront upload selected. Otherwise they’re saved as private drafts.</p>
+            <p>Choose photos, GIFs, or short videos. Files are attached automatically when you create a visible product with storefront upload selected. Otherwise they’re saved as private drafts. After adding more than one color, assign each uploaded file to its matching color in the product gallery.</p>
             <ProductUploadField entries={productUploads} onChange={setProductUploads} disabled={busy} />
             {visible && !createdProductId && <label><input type="checkbox" checked={publishPhotos} disabled={busy}
               onChange={(event) => setPublishPhotos(event.currentTarget.checked)} /> Show uploaded media on the storefront</label>}

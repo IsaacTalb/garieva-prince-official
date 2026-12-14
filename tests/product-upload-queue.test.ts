@@ -5,7 +5,7 @@ import { runProductUploads, type ProductUpload } from "../src/components/admin/c
 test("uploads seven photos, GIFs and videos directly without URLs or a second publish request", async (t) => {
   const calls: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: unknown, init: RequestInit) => {
-    assert.equal(input, "/api/admin/products/fixture/images?publish=1");
+    assert.equal(input, "/api/admin/products/fixture/images?publish=1&color=Ocean+Blue");
     const file = init.body as File;
     calls.push(file.name);
     return Response.json({ success: true }, { headers: { "x-product-image-id": file.name } });
@@ -14,7 +14,7 @@ test("uploads seven photos, GIFs and videos directly without URLs or a second pu
   const entries: ProductUpload[] = mimes.map((type, index) => ({
     key: String(index), file: new File(["fixture"], String(index), { type }), status: "queued",
   }));
-  const run = await runProductUploads("fixture", entries, true, (key, status) => { entries[Number(key)].status = status; });
+  const run = await runProductUploads("fixture", entries, true, (key, status) => { entries[Number(key)].status = status; }, "Ocean Blue");
   assert.deepEqual(run, { needsReview: false, failed: false, attempted: 7 });
   assert.deepEqual(calls, ["0", "1", "2", "3", "4", "5", "6"]);
   assert(entries.every(({ status }) => status === "done"));

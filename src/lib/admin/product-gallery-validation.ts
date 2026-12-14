@@ -101,3 +101,21 @@ export function canonicalPublicUrl(url: string, configuredBase: string, productI
   }
   return { url: `${base.origin}${root}${key}`, key };
 }
+
+
+/** Resolve only active color names already loaded for this product. */
+export function resolveGalleryColor(colors: string[], input: string | null | undefined): string | null {
+  const names = new Map<string, string>();
+  for (const color of colors) {
+    const name = color.trim();
+    if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  }
+  const requested = input?.trim();
+  if (!requested) {
+    if (names.size > 1) throw new MediaError("Choose an existing product colorway for this media.", 400);
+    return null;
+  }
+  const canonical = requested.length <= 100 ? names.get(requested.toLowerCase()) : undefined;
+  if (!canonical) throw new MediaError("Choose a colorway that belongs to this product.", 400);
+  return canonical;
+}

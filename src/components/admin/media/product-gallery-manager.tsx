@@ -19,7 +19,11 @@ type Props = { productId: string; colorways: string[]; productActive: boolean };
 export function ProductGalleryManager({ productId, colorways, productActive }: Props) {
   const heading = useId();
   const dialogHeading = useId();
-  const colors = useId();
+  const colorOptions = [...new Map(colorways.filter((color) => color.trim())
+    .map((color) => [color.trim().toLowerCase(), color.trim()])).values()];
+  const requiresColor = colorOptions.length > 1;
+  const savedColor = (color: string | null) => colorOptions.find((name) => name.toLowerCase() === color?.trim().toLowerCase()) ?? "";
+  const [uploadColor, setUploadColor] = useState("");
   const [uploads, setUploads] = useState<ProductUpload[]>([]);
   const [publishSelected, setPublishSelected] = useState(true);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -96,12 +100,12 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
   }
 
   async function uploadBatch() {
-    if (busy) return;
+    if (busy || (requiresColor && !savedColor(uploadColor))) return;
     setBusy(true);
     try {
       const { failed, needsReview } = await runProductUploads(productId, uploads, publishSelected && productActive,
         (key, status, message) => setUploads((entries) => entries.map((entry) =>
-          entry.key === key ? { ...entry, status, message } : entry)));
+          entry.key === key ? { ...entry, status, message } : entry)), savedColor(uploadColor));
       await refresh();
       if (!failed && !needsReview) toast.success(publishSelected && productActive ? "Media uploaded and attached to the storefront." : "Files saved as private drafts.");
       else toast.error("Some files weren’t attached. Check the message beside each file.");
@@ -110,7 +114,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
 
   const privateRows = rows?.filter((row) => row.url.startsWith("/api/admin/")) ?? [];
   const publicRows = rows?.filter((row) => !row.url.startsWith("/api/admin/")) ?? [];
-  const publishableDrafts = privateRows;
+  const publishableDrafts = privateRows.filter((row) => !requiresColor || savedColor(row.color_variant));
 
   async function publishExistingDrafts() {
     if (busy || !publishableDrafts.length) return;
@@ -180,6 +184,15 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
           </>}
         </div>
       )}
+      {colorOptions.length > 0 && <label>
+        Colorway for these uploads
+        <select value={savedColor(uploadColor)} disabled={busy || !rows} required={requiresColor}
+          onChange={(event) => setUploadColor(event.currentTarget.value)}>
+          <option value="">{requiresColor ? "Choose a colorway" : "No color assignment"}</option>
+          {colorOptions.map((color) => <option key={color}>{color}</option>)}
+        </select>
+      </label>}
+      {requiresColor && <p>Upload one colorway at a time. Unassigned media won’t appear in a multicolor product’s storefront gallery. Assign older media using the control on its card.</p>}
       <ProductUploadField entries={uploads} onChange={setUploads} disabled={busy || !rows} />
       {!productActive && <p>This product is hidden. Upload drafts now or make the product visible to publish.</p>}
       <label>
@@ -187,7 +200,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
           onChange={(event) => setPublishSelected(event.currentTarget.checked)} /> Show these files on the storefront
       </label>
       <div className={styles.controls}>
-        <button type="button" disabled={busy || !rows || !uploads.some(({ status }) => status === "queued" || status === "failed")}
+        <button type="button" disabled={busy || !rows || (requiresColor && !savedColor(uploadColor)) || !uploads.some(({ status }) => status === "queued" || status === "failed")}
           onClick={() => void uploadBatch()}>{publishSelected && productActive ? "Upload to storefront" : "Upload private drafts"}</button>
         {uploads.length > 0 && <button type="button" disabled={busy}
           onClick={() => setUploads((entries) => entries.filter(({ status }) => status === "queued" || status === "failed"))}>Clear processed files</button>}
@@ -214,20 +227,27 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
             {row.is_primary && <span>{row.url.startsWith("/api/admin/") ? "Primary preview" : "Primary"}</span>}
           </div>
           <p title={row.alt_text ?? undefined}>{row.alt_text || "No alternative text"}</p>
-          <p>{row.color_variant || "All colorways"}</p>
+          <p>{savedColor(row.color_variant) || (requiresColor ? "Unassigned · hidden from color galleries" : row.color_variant || "No color assignment")}</p>
+          {requiresColor && !savedColor(row.color_variant) && <label>
+            Assign colorway
+            <select aria-label={`Assign colorway to asset ${index + 1}`} value="" disabled={busy}
+              onChange={(event) => { if (event.currentTarget.value) void update({ action: "metadata", id: row.id, color_variant: event.currentTarget.value }); }}>
+              <option value="">Choose a colorway</option>
+              {colorOptions.map((color) => <option key={color}>{color}</option>)}
+            </select>
+          </label>}
           <div className={styles.controls}>
             <button type="button" disabled={busy || index === 0} aria-label={`Move asset ${index + 1} up`} onClick={() => void reorder(index, index - 1)}><ArrowUp size={15} /></button>
             <button type="button" disabled={busy || index === rows.length - 1} aria-label={`Move asset ${index + 1} down`} onClick={() => void reorder(index, index + 1)}><ArrowDown size={15} /></button>
             <span draggable={!busy} onDragStart={(event) => { setDragId(row.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", row.id); }} onDragEnd={() => setDragId(null)} className={styles.grip} aria-hidden="true">Drag</span>
             {row.url.startsWith("/api/admin/") &&
-              <button type="button" disabled={busy || !productActive} onClick={() => void update({ action: "publish_draft", id: row.id })}>Publish to storefront</button>}
+              <button type="button" disabled={busy || !productActive || (requiresColor && !savedColor(row.color_variant))} onClick={() => void update({ action: "publish_draft", id: row.id })}>Publish to storefront</button>}
             <button type="button" disabled={busy || row.is_primary} onClick={() => void update({ action: "primary", id: row.id })}>Set primary</button>
             <button type="button" disabled={busy} onClick={() => setPanel({ kind: "edit", row })}>Edit</button>
             <button type="button" disabled={busy} onClick={() => setPanel({ kind: "delete", row })}>Remove</button>
           </div>
         </li>
       ))}</ol>}
-      <datalist id={colors}>{colorways.map((color) => <option key={color} value={color} />)}</datalist>
       <dialog ref={dialog} aria-labelledby={dialogHeading} className={`${styles.dialog} ${glassHostClass}`} data-gp-glass="panel" onClose={() => setPanel(null)} onCancel={(event) => { if (busy) event.preventDefault(); }}>
         <LiquidMaterial show={Boolean(panel)} radius={14} />
         {panel && <form onSubmit={(event) => void submit(event)}>
@@ -245,7 +265,13 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
                 }}><option value="">Choose a published file</option>{published.map(({ name, url }) => <option key={url} value={url}>{name}</option>)}</select></label>}
               </>}
               <label>Alternative text<input name="alt" maxLength={500} defaultValue={panel.kind === "edit" ? panel.row.alt_text ?? "" : ""} /></label>
-              <label>Colorway<input name="color" list={colors} maxLength={100} defaultValue={panel.kind === "edit" ? panel.row.color_variant ?? "" : ""} /></label>
+              {colorOptions.length > 0 && <label>Colorway
+                <select name="color" required={requiresColor}
+                  defaultValue={panel.kind === "edit" ? savedColor(panel.row.color_variant) : ""}>
+                  <option value="">{requiresColor ? "Choose a colorway" : "No color assignment"}</option>
+                  {colorOptions.map((color) => <option key={color}>{color}</option>)}
+                </select>
+              </label>}
             </>}
           <footer><button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button><button type="submit" disabled={busy || (panel.kind === "register" && !assetUrl)}>{busy ? "Working…" : panel.kind === "delete" ? "Remove asset" : "Save asset"}</button></footer>
         </form>}

@@ -29,7 +29,7 @@ export async function POST(request: Request) {
           case "assignment":
             return "No assignment changed. Check that the campaign and product exist and that the assignment is not already present.";
           case "variant":
-            return "No change made. Check that the product and variant exist.";
+            return "Could not save this variant. Check that the product exists and this color and size combination is not already listed.";
           case "category":
             return "No change made. Check that the category exists.";
           case "delete_variant":

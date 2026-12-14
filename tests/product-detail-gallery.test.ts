@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { publishedProductKey, registeredProductAsset, resolveMediaRange } from "../src/lib/r2/public-product-assets";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
-import { colorwayContrast, combinedProductGallery, mediaForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
+import { colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
 const base = "https://media.example.test/assets";
 const asset = (id: string, input: Partial<ProductImage> = {}): ProductImage => ({
@@ -115,4 +115,26 @@ test("automatic uploads use same-origin delivery without CDN configuration; vide
   assert.deepEqual(resolveMediaRange("bytes=-30", 12), { offset: 0, length: 12 });
   assert.deepEqual(resolveMediaRange("bytes=11-", 12), { offset: 11, length: 1 });
   for (const value of ["bytes=12-", "bytes=5-4", "bytes=-0", "bytes=0-3,8-"]) assert.equal(resolveMediaRange(value, 12), null);
+});
+
+
+test("Black and Blue jacket share a listing but never show each other's media or sizes", () => {
+  const variants = [
+    { id: "black-m", colorName: "Black", colorHex: "#141414", size: "M", stock: 14, price: 1 },
+    { id: "black-l", colorName: "Black", colorHex: "#141414", size: "L", stock: 18, price: 1 },
+    { id: "blue-m", colorName: " Blue ", colorHex: "#204bc0", size: "M", stock: 16, price: 1 },
+    { id: "blue-l", colorName: "Blue", colorHex: "#204bc0", size: "L", stock: 19, price: 1 },
+    { id: "blue-xl", colorName: "Blue", colorHex: "#204bc0", size: "XL", stock: 20, price: 1 },
+  ];
+  const rows = publicProductGallery([
+    asset("black", { color_variant: "Black" }), asset("blue", { color_variant: "BLUE" }), asset("old"),
+  ], base);
+  assert.deepEqual(sizesForColor(variants, "BLACK").map(({ size, stock }) => [size, stock]), [["M", 14], ["L", 18]]);
+  assert.deepEqual(sizesForColor(variants, "blue").map(({ size, stock }) => [size, stock]), [["M", 16], ["L", 19], ["XL", 20]]);
+  assert.equal(sizeForColor(variants, "blue", variants[0])?.id, "blue-m");
+  assert.equal(sizeForColor(variants, "black", variants[4])?.id, "black-m");
+  assert.deepEqual(mediaForColor(rows, "black", null, { exactOnly: true }).map(({ id }) => id), ["black"]);
+  assert.deepEqual(mediaForColor(rows, " blue ", null, { exactOnly: true }).map(({ id }) => id), ["blue"]);
+  assert.deepEqual(mediaForColor(rows.filter(({ id }) => id !== "blue"), "blue", rows[0], { exactOnly: true }), []);
+  assert.deepEqual(mediaForColor(rows, "white", null).map(({ id }) => id), ["old"]);
 });
