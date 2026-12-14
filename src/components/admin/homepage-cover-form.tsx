@@ -69,7 +69,7 @@ export function HomepageCoverForm({ initialSettings, available = true }: { initi
             <label>
               Cover media URL
               <input type="url" required maxLength={2048} value={mediaUrl} onChange={(event) => setMediaUrl(event.currentTarget.value)} />
-              <span className="form-hint">Public HTTPS MP4, MOV, or GIF. H.264 MP4 has the widest video support.</span>
+              <span className="form-hint">Public HTTPS JPG, PNG, WebP, AVIF, GIF, MP4, MOV, or WebM. H.264 MP4 has the widest video support.</span>
             </label>
             <label>
               Still image URL (optional)

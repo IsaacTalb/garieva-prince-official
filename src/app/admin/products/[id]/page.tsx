@@ -1,3 +1,7 @@
+import Link from "next/link";
+import { CatalogOperationForm } from "@/components/admin/catalog-operation-form";
+import { ProductSizeChartEditor } from "@/components/admin/product-size-chart-editor";
+import { getProductSizeChart } from "@/lib/db/d1/product_size_charts";
 import { MediaMetadataEditor } from "@/components/admin/media/media-metadata-editor";
 import { ProductGalleryManager } from "@/components/admin/media/product-gallery-manager";
 import { R2MediaLibrary } from "@/components/admin/media/r2-media-library";
@@ -17,25 +21,49 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   const colorways = record ? (await db`SELECT DISTINCT color_name FROM product_variants
     WHERE product_id=${id} AND color_name IS NOT NULL AND TRIM(color_name) <> '' ORDER BY color_name`
   ).map((row) => String(row.color_name)) : [];
+  const variants = record ? await db`SELECT id, product_id, size, color_name, stock, price, is_active
+    FROM product_variants WHERE product_id = ${id}
+    ORDER BY color_name COLLATE NOCASE, size COLLATE NOCASE, id LIMIT 101` : [];
+  const sizeChart = record ? await getProductSizeChart(id) : null;
   return (
     <>
       <PageIntro eyebrow="Catalog" title={record ? "Edit product" : "Create product"}>
-        <p>Changes use the authorized catalog workflow.</p>
+        <p>{record ? "Update product details, then manage its photos, videos and GIFs." : "Save the product first to enable photo, video and GIF uploads."}</p>
       </PageIntro>
       <section className="page-content admin-product-editor">
         <CatalogEditor action="product" record={record} open />
         {record && (
           <>
             <ProductGalleryManager productId={id} colorways={colorways} />
-            <R2MediaLibrary productId={id} />
-            <MediaMetadataEditor
-              productId={id}
-              rows={media.map((row) => ({
-                id: Number(row.id),
-                alt: String(row.alt_text ?? ""),
-                position: Number(row.position ?? 0),
-              }))}
-            />
+            <ProductSizeChartEditor productId={id} chart={sizeChart} />
+            <section className="content-card" aria-label="Size and color availability">
+              <h2>Size and color availability</h2>
+              <p>Update variant details or visibility separately from inventory levels.</p>
+              <CatalogEditor action="variant" products={[{ id, name: String(record.name) }]} />
+              {variants.length === 0 ? <p>No size or color variants have been added.</p> : <ul style={{ paddingInlineStart: 20 }}>
+                {variants.slice(0, 100).map((variant) => (
+                  <li key={String(variant.id)} style={{ marginBlock: 12 }}>
+                    <strong>{String(variant.size ?? "Standard")} / {String(variant.color_name ?? "Standard")}</strong>
+                    <p>{Number(variant.stock).toLocaleString("en-US")} in stock · {Number(variant.is_active) === 1 ? "Visible in shop" : "Hidden"}</p>
+                    <CatalogEditor action="variant" record={variant} />
+                    <CatalogOperationForm action="variant_stock" id={String(variant.id)} stock={Number(variant.stock)} />
+                  </li>
+                ))}
+              </ul>}
+              {variants.length > 100 && <Link className="text-link" href={`/admin/inventory?q=${encodeURIComponent(String(record.name))}`}>More variants in inventory →</Link>}
+            </section>
+            <details>
+              <summary>Legacy product media tools</summary>
+              <R2MediaLibrary productId={id} />
+              <MediaMetadataEditor
+                productId={id}
+                rows={media.map((row) => ({
+                  id: Number(row.id),
+                  alt: String(row.alt_text ?? ""),
+                  position: Number(row.position ?? 0),
+                }))}
+              />
+            </details>
           </>
         )}
       </section>

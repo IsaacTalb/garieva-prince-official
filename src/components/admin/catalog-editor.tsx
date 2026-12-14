@@ -5,6 +5,8 @@ import { notifyAdminError, reportAdminResult } from "@/components/admin/report-a
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "@/components/ui/interactive";
+import { CatalogCreateAssetField, stageCreatedCatalogAsset } from "./catalog-create-asset";
+import styles from "./catalog-forms.module.css";
 
 type Option = { id: string; name: string };
 type Props = {
@@ -17,6 +19,7 @@ type Props = {
 
 export function CatalogEditor({ action, table, record, products = [], open = false }: Props) {
   const router = useRouter();
+  const [assetFile, setAssetFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
@@ -34,6 +37,17 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
     : action === "revoke_role" ? "Revoke role"
       : record ? "Edit" : "Create";
   const isCreate = !record && action !== "delete_variant";
+  const resource = action === "campaign" ? (table === "drops" ? "drop" : "collection") :
+    action === "variant" ? "variant" : action === "product" ? "product" : action === "category" ? "category" : null;
+  const heading = resource ? `${record ? "Edit" : "Create"} ${resource}` : editLabel;
+  const isAssetCreate = !record && (action === "product" || action === "campaign");
+  const descriptions = {
+    product: "Set the storefront identity, price and visibility. Stock is managed separately.",
+    drop: "Prepare the storefront listing and specify its release time.",
+    collection: "Set up a storefront grouping for related products.",
+    variant: "Define the color and size for an existing product. Set quantity in Inventory.",
+    category: "Edit the name, URL handle and visibility of this category.",
+  };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -82,10 +96,26 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
       const response = await fetch("/api/admin/catalog", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      const result = await reportAdminResult(response, "Could not save.");
+      const result = await reportAdminResult<{ id?: string }>(response, "Could not save.");
       setMessage(result.message);
       setMessageIsError(!result.success);
-      if (result.success) router.refresh();
+      if (result.success) {
+        const createdId = result.data?.id;
+        if (!record && (action === "product" || action === "campaign") && typeof createdId === "string" && createdId) {
+          if (assetFile) {
+            try {
+              await stageCreatedCatalogAsset({ action, table, id: createdId, file: assetFile });
+            } catch (error) {
+              const reason = error instanceof Error ? error.message : "The upload failed.";
+              notifyAdminError(`The record was created. ${reason} Retry the upload from the record’s edit screen.`);
+            }
+          }
+          if (action === "product") router.push(`/admin/products/${encodeURIComponent(createdId)}`);
+          else if (table) router.push(`/admin/campaign-cover/${table}/${encodeURIComponent(createdId)}`);
+        } else {
+          router.refresh();
+        }
+      }
     } catch {
       setMessage(notifyAdminError("Could not save. Please try again."));
       setMessageIsError(true);
@@ -95,31 +125,35 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
   }
 
   return (
-    <details className={`admin-catalog-editor${isCreate ? " is-create" : ""}${action === "product" ? " admin-catalog-editor--product" : ""}`} open={open || undefined}>
-      <summary className={isCreate ? "primary-link" : "outline-button"}>{editLabel}</summary>
-      <form className="admin-operation-form admin-operation-form--editor" onSubmit={submit}>
-        {["campaign", "product", "category"].includes(action) && <>
+    <details className={`admin-catalog-editor ${styles.editor}${isCreate ? " is-create" : ""}${action === "product" ? " admin-catalog-editor--product" : ""}`} open={open || undefined}>
+      <summary className={isCreate ? "primary-link" : "outline-button"}>{isCreate && resource ? heading : editLabel}</summary>
+      <form className={`admin-operation-form ${styles.panel}`} onSubmit={submit} aria-busy={busy}>
+        <header>
+          <h2>{heading}</h2>
+          {resource && <p>{descriptions[resource]}</p>}
+        </header>
+        {["campaign", "product", "category"].includes(action) && <fieldset className={styles.group}><legend>Storefront details</legend><div className={styles.grid}>
           <label>Name<input name="name" required maxLength={100} defaultValue={text("name")} /></label>
-          <label>Slug<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={text("slug")} /></label>
-          {action !== "category" && <label>Description<textarea name="description" maxLength={2000} defaultValue={text("description")} /></label>}
-        </>}
-        {action === "campaign" && <>
+          <label>URL handle<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={text("slug")} /><small>Lowercase letters, numbers and hyphens only.</small></label>
+          {action !== "category" && <label className={styles.wide}>Description <small>Optional</small><textarea name="description" maxLength={2000} defaultValue={text("description")} /></label>}
+        </div></fieldset>}
+        {action === "campaign" && <fieldset className={styles.group}><legend>Publishing</legend><div className={styles.grid}>
           {table === "drops" && <label>Release time (UTC)<input type="datetime-local" name="opensAt" required defaultValue={text("opens_at").replace(" ", "T").slice(0, 16)} /></label>}
           <label>Status<select name="status" defaultValue={statusValue || "draft"}>
             {campaignStatuses.map((status) => <option key={status} value={status}>{status.charAt(0).toUpperCase() + status.slice(1)}</option>)}
           </select></label>
-        </>}
+        </div></fieldset>}
         {(action === "assignment" || (action === "variant" && !record)) &&
           <label>Product<select name="productId" required defaultValue="">
             <option value="" disabled>Select product</option>
             {products.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select></label>}
         {action === "assignment" && <label><input type="checkbox" name="remove" /> Remove assignment</label>}
-        {action === "variant" && <>
+        {action === "variant" && <fieldset className={styles.group}><legend>Variant options</legend><div className={styles.grid}>
           <label>Size<input name="size" maxLength={50} defaultValue={text("size")} /></label>
           <label>Color<input name="color" maxLength={50} defaultValue={text("color_name")} /></label>
           <label><input type="checkbox" name="active" defaultChecked={record ? Number(record.is_active) === 1 : true} /> Visible in shop</label>
-        </>}
+        </div></fieldset>}
         {(action === "product" || action === "variant") &&
           <label>Price (MMK){action === "variant" && " · Optional"}<input type="number" name="price" min={0} max={1000000000} required={action === "product"} defaultValue={text("price")} /></label>}
         {(action === "product" || action === "category") &&
@@ -129,7 +163,15 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
           <label>Role<select name="role"><option value="admin">Admin</option><option value="manager">Manager</option></select></label>
         </>}
         {action === "delete_variant" && <p>Deletion is allowed only with zero stock and no order, garment, cart, restock, or audit references.</p>}
-        <button type="submit" disabled={busy} className="outline-button">{busy ? "Saving…" : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save"}</button>
+        {isAssetCreate && <fieldset className={styles.group}>
+          <legend>Storefront media</legend>
+          <CatalogCreateAssetField file={assetFile} onChange={setAssetFile} />
+        </fieldset>}
+        <div className={styles.footer}>
+          <button type="submit" disabled={busy} className="primary-link">
+            {busy ? "Saving…" : isCreate && resource ? heading : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save changes"}
+          </button>
+        </div>
         {message && <p role={messageIsError ? "alert" : "status"} aria-live="polite" className="form-message">{message}</p>}
       </form>
       <Dialog open={confirmation !== null} onClose={() => setConfirmation(null)} title={`${editLabel}?`}>

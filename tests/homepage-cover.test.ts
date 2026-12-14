@@ -5,7 +5,7 @@ import { homepageCoverSchema } from "../src/schemas/homepage-cover";
 test("homepage cover accepts collection launch and supported hosted media", () => {
   assert.equal(homepageCoverSchema.safeParse({ mode: "live" }).success, true);
   assert.equal(homepageCoverSchema.safeParse({ mode: "countdown", launchAt: "2026-12-05T12:00:00Z" }).success, true);
-  for (const extension of ["mp4", "mov", "gif"]) {
+  for (const extension of ["mp4", "mov", "webm", "gif", "jpg", "jpeg", "png", "webp", "avif"]) {
     assert.equal(homepageCoverSchema.safeParse({
       mode: "media",
       mediaUrl: `https://media.example.com/cover.${extension}?version=2`,

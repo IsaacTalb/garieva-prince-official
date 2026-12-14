@@ -15,7 +15,7 @@ export const homepageCoverSchema = z.discriminatedUnion("mode", [
   z.strictObject({ mode: z.literal("countdown"), launchAt: z.iso.datetime() }),
   z.strictObject({
     mode: z.literal("media"),
-    mediaUrl: mediaUrl(/\.(mp4|mov|gif)$/i),
+    mediaUrl: mediaUrl(/\.(mp4|mov|webm|gif|jpe?g|png|webp|avif)$/i),
     posterUrl: mediaUrl(/\.(jpg|jpeg|png|webp|avif)$/i).optional(),
   }),
 ]);

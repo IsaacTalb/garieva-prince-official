@@ -17,8 +17,15 @@ export function CoverMedia({ mediaUrl, posterUrl }: { mediaUrl: string; posterUr
   const [playback, setPlayback] = useState<boolean | null>(null);
   const [failed, setFailed] = useState(false);
   const playing = playback ?? !reducedMotion;
-  const gif = /\.gif$/i.test(new URL(mediaUrl).pathname);
+  const pathname = new URL(mediaUrl).pathname;
+  const gif = /\.gif$/i.test(pathname);
+  const staticImage = /\.(jpe?g|png|webp|avif)$/i.test(pathname);
   const still = failed || !playing;
+
+  if (staticImage && !failed) return (
+    // eslint-disable-next-line @next/next/no-img-element -- SSR for a public HTTPS cover photograph.
+    <img className="cover-media" src={mediaUrl} alt="" fetchPriority="high" onError={() => setFailed(true)} />
+  );
 
   return (
     <>

@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { RestockCreateForm } from "@/components/admin/restock-create-form";
 import { RestockCancelButton } from "@/components/admin/restock-cancel-button";
 import { PageIntro } from "@/components/shared/page-intro";
-import { listAdminRestockSubscriptions } from "@/lib/admin/restock-admin";
+import { listAdminRestockSubscriptions, listAdminRestockTargets } from "@/lib/admin/restock-admin";
 import { requireAdminPage } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
 
@@ -14,13 +15,17 @@ export default async function RestockAdminPage({ searchParams }: {
   const rawPage = (await searchParams).page;
   const value = Number(typeof rawPage === "string" ? rawPage : 1);
   const page = Number.isSafeInteger(value) && value > 0 ? Math.min(value, 1000) : 1;
-  const { rows, hasMore } = await listAdminRestockSubscriptions(getDatabase(), page);
+  const db = getDatabase();
+  const [{ rows, hasMore }, { targets, truncated }] = await Promise.all([
+    listAdminRestockSubscriptions(db, page), listAdminRestockTargets(db),
+  ]);
 
   return <>
     <PageIntro eyebrow="Catalog" title="Restock subscriptions">
       <p>Review requests from the storefront and stop future alerts without deleting their history.</p>
     </PageIntro>
     <section className="page-content" aria-label="Restock subscriptions">
+      <RestockCreateForm targets={targets} truncated={truncated} />
       {rows.length === 0 ? <p>No subscriptions on this page.</p> :
         <div style={{ overflowX: "auto" }}>
           <table>

@@ -2,6 +2,7 @@
 
 import { notifyAdminError, reportAdminResult } from "@/components/admin/report-admin-result";
 
+import styles from "./catalog-forms.module.css";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
@@ -44,17 +45,20 @@ export function CatalogOperationForm(props: Props) {
   }
 
   return (
-    <form className="admin-operation-form" onSubmit={save}>
+    <form className={`admin-operation-form ${props.action === "create_category" ? styles.panel : styles.compact}`} onSubmit={save} aria-busy={pending}>
       {props.action === "create_category" ? (
         <>
-          <label>Category name <input name="name" required maxLength={100} /></label>
-          <label>Slug <input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" /></label>
+          <header><h2>Create category</h2><p>Give this storefront category a display name and a stable URL handle.</p></header>
+          <fieldset className={styles.group}><legend>Category details</legend><div className={styles.grid}>
+            <label>Category name<input name="name" required maxLength={100} /></label>
+            <label>URL handle<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" /><small>Lowercase letters, numbers and hyphens only.</small></label>
+          </div></fieldset>
         </>
       ) : (
-        <label>Quantity <input key={props.stock} name="stock" type="number" required min={0} max={1000000} defaultValue={props.stock} /></label>
+        <label>Stock quantity <input key={props.stock} name="stock" type="number" required min={0} max={1000000} defaultValue={props.stock} /></label>
       )}
       <button className={props.action === "create_category" ? "primary-link" : "outline-button"} disabled={pending} type="submit">
-        {props.action === "create_category" ? "Add category" : "Update stock"}
+        {pending ? "Saving…" : props.action === "create_category" ? "Create category" : "Update stock"}
       </button>
       {message && <p role={messageIsError ? "alert" : "status"} aria-live="polite" className="form-message">{message}</p>}
     </form>

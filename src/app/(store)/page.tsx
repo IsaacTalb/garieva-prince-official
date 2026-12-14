@@ -14,8 +14,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-async function HomepageCover() {
-  const { settings, readAt } = await getHomepageCover();
+function HomepageCover({ settings, readAt }: Awaited<ReturnType<typeof getHomepageCover>>) {
   return (
     <section className="collection-hero" aria-label="Garieva Prince latest collection">
       <h1 className="sr-only">Garieva Prince</h1>
@@ -34,10 +33,13 @@ function isMissingHomepageContentTable(error: unknown): boolean {
 }
 
 export default async function HomePage() {
-  const active = await listActiveHomepageContent().catch((error: unknown) => {
-    if (isMissingHomepageContentTable(error)) return [];
-    throw error;
-  });
+  const [active, cover] = await Promise.all([
+    listActiveHomepageContent().catch((error: unknown) => {
+      if (isMissingHomepageContentTable(error)) return [];
+      throw error;
+    }),
+    getHomepageCover(),
+  ]);
   const displayable = active.filter((block) => block.headline || block.subheadline ||
     (block.media_type && block.media_url) || (block.cta_label && block.cta_href));
   const forSection = (section: (typeof active)[number]["section"]) => displayable
@@ -46,10 +48,17 @@ export default async function HomePage() {
       id, headline, subheadline, media_type, media_url, cta_label, cta_href, theme,
     }));
   const heroes = forSection("hero");
+  const effectiveCover = cover.settings.mode === "countdown" &&
+    Date.parse(cover.settings.launchAt) <= cover.readAt
+    ? { ...cover, settings: { mode: "live" as const } }
+    : cover;
   return (
     <>
       <HomepageAnnouncements blocks={forSection("announcement_bar")} />
-      {heroes.length ? <HomepageHeroes blocks={heroes} /> : <HomepageCover />}
+      {/* Explicit Website Settings modes override only the hero; Live mode uses CMS heroes. */}
+      {effectiveCover.settings.mode === "live" && heroes.length
+        ? <HomepageHeroes blocks={heroes} />
+        : <HomepageCover {...effectiveCover} />}
       <HomepagePromotions blocks={forSection("promo_banner")} />
       <section className="home-showcase" aria-label="All products">
         <Suspense fallback={<ProductShowcaseLoading />}><PublishedProducts /></Suspense>

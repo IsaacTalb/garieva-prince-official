@@ -166,7 +166,10 @@ export function CatalogRecordTable({
                             <CatalogEditor action="delete_variant" record={{ id }} />
                           )}
                           {campaign && (
-                            <CatalogEditor action="assignment" table={campaign} record={record} products={products} />
+                            <>
+                              <CatalogEditor action="assignment" table={campaign} record={record} products={products} />
+                              <Link className="text-link" href={`/admin/campaign-cover/${campaign}/${encodeURIComponent(id)}`}>Edit cover</Link>
+                            </>
                           )}
                         </div>
                       </td>

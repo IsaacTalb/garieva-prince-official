@@ -8,6 +8,8 @@ import { LiquidMaterial, glassHostClass } from "@/components/ui/liquid-material"
 import type { ProductImage } from "@/lib/db/d1/product_images";
 import styles from "./product-gallery-manager.module.css";
 
+type PublishedAsset = { name: string; url: string; type: "image" | "gif" | "video" };
+
 type Payload = { success: boolean; message: string; data: unknown };
 
 type Props = { productId: string; colorways: string[] };
@@ -22,6 +24,10 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
   const [rows, setRows] = useState<ProductImage[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [published, setPublished] = useState<PublishedAsset[]>([]);
+  const [publicationNote, setPublicationNote] = useState("");
+  const [assetUrl, setAssetUrl] = useState("");
+  const [assetType, setAssetType] = useState<PublishedAsset["type"]>("image");
   const [overUpload, setOverUpload] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [panel, setPanel] = useState<{ kind: "register" } | { kind: "edit" | "delete"; row: ProductImage } | null>(null);
@@ -45,6 +51,21 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
   useEffect(() => {
     if (panel && !dialog.current?.open) dialog.current?.showModal();
   }, [panel]);
+
+  async function openPublished() {
+    setAssetUrl("");
+    setAssetType("image");
+    setPublished([]);
+    setPublicationNote("Looking for this product’s published files…");
+    setPanel({ kind: "register" });
+    try {
+      const payload = await responsePayload(await fetch(`${api}?published=1`, { cache: "no-store" }));
+      const { assets, truncated } = payload.data as { assets: PublishedAsset[]; truncated: boolean };
+      setPublished(assets);
+      setPublicationNote(truncated ? "Showing the first published files. You can also paste a URL."
+        : assets.length ? "Choose a file or paste its published URL." : "No published files were found for this product. You can paste a known URL.");
+    } catch { setPublicationNote("Couldn’t list published files. You can still paste a published URL."); }
+  }
 
   async function refresh() {
     try {
@@ -108,10 +129,10 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
       <header className={styles.heading}>
         <div>
           <p className="eyebrow">Product media</p>
-          <h2 id={heading}>Gallery assets</h2>
-          <p>Upload private previews for review, or attach an existing published R2 asset. Only published assets can appear on the storefront.</p>
+          <h2 id={heading}>Product photos, videos &amp; GIFs</h2>
+          <p>Upload a file to preview it here. To show a file on the storefront, attach an approved asset from the public media bucket.</p>
         </div>
-        <button type="button" disabled={busy || !rows} onClick={() => setPanel({ kind: "register" })}><Plus size={16} aria-hidden="true" /> Add published asset</button>
+        <button type="button" disabled={busy || !rows} onClick={() => void openPublished()}><Plus size={16} aria-hidden="true" /> Add published asset</button>
       </header>
       {error && <div role="alert" className={styles.feedback}><p>{error}</p><button type="button" onClick={() => void refresh()}>Retry</button></div>}
       {!error && rows === null && <p role="status">Loading gallery assets…</p>}
@@ -127,11 +148,11 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
         }}
       >
         <Upload size={20} aria-hidden="true" />
-        <div><strong>Drop one asset here</strong><p>JPEG, PNG, WebP, GIF, MP4 or WebM · up to 5 MiB</p></div>
+        <div><strong>Upload a product file</strong><p>JPEG, PNG, WebP, GIF, MP4 or WebM · up to 5 MiB</p></div>
         <input ref={input} type="file" hidden accept={fileTypes} onChange={(event) => {
           const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void upload(file);
         }} />
-        <button type="button" disabled={busy || !rows} onClick={() => input.current?.click()}>Choose a file</button>
+        <button type="button" disabled={busy || !rows} onClick={() => input.current?.click()}>{busy ? "Working…" : "Choose photo, video or GIF"}</button>
       </div>
       {rows?.some((row) => row.is_primary && row.url.startsWith("/api/admin/")) && <p className={styles.feedback}>Your primary asset is private. Choose a published asset as primary to set the storefront cover.</p>}
       {rows?.length === 0 && !error && <p className={styles.feedback}>No gallery assets yet.</p>}
@@ -177,8 +198,13 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
           {panel.kind === "delete" ? <p>This removes the gallery entry but keeps the underlying file in storage.</p>
             : <>
               {panel.kind === "register" && <>
-                <label>Published R2 URL<input name="url" type="url" maxLength={2048} required /></label>
-                <label>Media type<select name="type"><option value="image">Image</option><option value="video">Video</option><option value="gif">GIF</option></select></label>
+                <p role="status">{publicationNote}</p>
+                {published.length > 0 && <label>Published files<select value={published.some(({ url }) => url === assetUrl) ? assetUrl : ""} onChange={(event) => {
+                  const asset = published.find(({ url }) => url === event.target.value);
+                  if (asset) { setAssetUrl(asset.url); setAssetType(asset.type); }
+                }}><option value="">Choose a published file</option>{published.map(({ name, url }) => <option key={url} value={url}>{name}</option>)}</select></label>}
+                <label>Published R2 URL<input name="url" type="url" maxLength={2048} required value={assetUrl} onChange={(event) => setAssetUrl(event.target.value)} /></label>
+                <label>Media type<select name="type" value={assetType} onChange={(event) => setAssetType(event.target.value as PublishedAsset["type"])}><option value="image">Image</option><option value="video">Video</option><option value="gif">GIF</option></select></label>
               </>}
               <label>Alternative text<input name="alt" maxLength={500} defaultValue={panel.kind === "edit" ? panel.row.alt_text ?? "" : ""} /></label>
               <label>Colorway<input name="color" list={colors} maxLength={100} defaultValue={panel.kind === "edit" ? panel.row.color_variant ?? "" : ""} /></label>

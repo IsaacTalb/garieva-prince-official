@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
-import { cancelAdminRestockSubscription } from "../src/lib/admin/restock-admin";
+import { cancelAdminRestockSubscription, createAdminRestockSubscription } from "../src/lib/admin/restock-admin";
 
 type SqlValue = string | number | null;
 type Fixture = {
@@ -54,15 +54,28 @@ test("cancelling restock retains history and stops unsent jobs in one audited wr
       },
     };
 
+    const createInput = { productId: "fixture-product", variantId: null, email: " New@Example.test ", requested: true } as const;
+    await assert.rejects(createAdminRestockSubscription(database, "unknown-admin", createInput), /FOREIGN KEY/);
+    const created = await createAdminRestockSubscription(database, "fixture-admin", createInput);
+    assert.ok(created);
+    assert.equal(await createAdminRestockSubscription(database, "fixture-admin", createInput), null);
+    assert.equal(await createAdminRestockSubscription(database, "fixture-admin", { ...createInput, variantId: "unknown" }), null);
+    assert.deepEqual(sqlite.exec("SELECT email, user_id FROM restock_subscriptions WHERE email_key='new@example.test'")[0].values, [["new@example.test", null]]);
+    assert.deepEqual(sqlite.exec("SELECT count(*) FROM restock_notification_jobs WHERE subscription_id != 'fixture-sub'")[0].values, [[0]]);
+    sqlite.exec("UPDATE restock_subscriptions SET status='cancelled', user_id='fixture-admin' WHERE email_key='new@example.test'");
+    assert.equal(await createAdminRestockSubscription(database, "fixture-admin", createInput), null);
+    assert.deepEqual(sqlite.exec("SELECT status, user_id FROM restock_subscriptions WHERE email_key='new@example.test'")[0].values, [["cancelled", "fixture-admin"]]);
+    assert.deepEqual(sqlite.exec("SELECT action, summary FROM admin_activity_log WHERE action='created'")[0].values, [["created", "Created a requested restock subscription."]]);
+
     await assert.rejects(cancelAdminRestockSubscription(database, "unknown-admin", "fixture-sub"), /FOREIGN KEY/);
-    assert.deepEqual(sqlite.exec("SELECT status FROM restock_subscriptions")[0].values, [["active"]]);
+    assert.deepEqual(sqlite.exec("SELECT status FROM restock_subscriptions WHERE id='fixture-sub'")[0].values, [["active"]]);
     assert.equal(await cancelAdminRestockSubscription(database, "fixture-admin", "fixture-sub"), true);
     assert.equal(await cancelAdminRestockSubscription(database, "fixture-admin", "fixture-sub"), false);
-    assert.deepEqual(sqlite.exec("SELECT status FROM restock_subscriptions")[0].values, [["cancelled"]]);
+    assert.deepEqual(sqlite.exec("SELECT status FROM restock_subscriptions WHERE id='fixture-sub'")[0].values, [["cancelled"]]);
     assert.deepEqual(sqlite.exec("SELECT id, status FROM restock_notification_jobs ORDER BY id")[0].values, [
       ["pending", "cancelled"], ["sending", "cancelled"], ["sent", "sent"],
     ]);
-    assert.deepEqual(sqlite.exec("SELECT action, entity_id, summary FROM admin_activity_log")[0].values, [
+    assert.deepEqual(sqlite.exec("SELECT action, entity_id, summary FROM admin_activity_log WHERE action='updated'")[0].values, [
       ["updated", "fixture-sub", "Cancelled a restock subscription."],
     ]);
   } finally {

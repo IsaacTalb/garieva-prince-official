@@ -1,3 +1,4 @@
+import { getProductSizeChart } from "@/lib/db/d1/product_size_charts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ProductDetail } from "@/components/storefront/product-detail";
@@ -25,12 +26,13 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     ? product.variants.some((variant) => variant.stock <= 0)
     : product.stock <= 0;
 
-  const [assets, user] = await Promise.all([
+  const [assets, user, sizeChart] = await Promise.all([
     getProductImages(product.id).catch((error: unknown) => {
       if (!isMissingGalleryTable(error)) throw error;
       return [];
     }),
     canSubscribe ? getCurrentUser() : null,
+    getProductSizeChart(product.id),
   ]);
 
   const publicBase = process.env.R2_PUBLIC_BASE_URL;
@@ -54,6 +56,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         gallery={gallery}
         fallback={fallback}
         signedIn={Boolean(user?.email)}
+        sizeChart={sizeChart}
       />
     </section>
   );

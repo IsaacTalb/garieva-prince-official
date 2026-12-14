@@ -53,3 +53,76 @@ export async function cancelAdminRestockSubscription(db: Pick<Db, "batch">, admi
   ]);
   return changed === 1;
 }
+
+const soldOutItems = `
+  SELECT product.id AS product_id, NULL AS variant_id, product.name,
+    NULL AS size, NULL AS color
+  FROM products product
+  WHERE product.is_active = 1 AND product.stock = 0
+    AND NOT EXISTS (SELECT 1 FROM product_variants variant WHERE variant.product_id = product.id)
+  UNION ALL
+  SELECT product.id, variant.id, product.name, variant.size, variant.color_name
+  FROM products product
+  JOIN product_variants variant ON variant.product_id = product.id
+  WHERE product.is_active = 1 AND variant.is_active = 1 AND variant.stock = 0
+`;
+
+export type AdminRestockTarget = {
+  product_id: string;
+  variant_id: string | null;
+  name: string;
+  size: string | null;
+  color: string | null;
+};
+
+export async function listAdminRestockTargets(db: Db) {
+  const rows = await db`
+    WITH sold_out AS (
+  SELECT product.id AS product_id, NULL AS variant_id, product.name,
+    NULL AS size, NULL AS color
+  FROM products product
+  WHERE product.is_active = 1 AND product.stock = 0
+    AND NOT EXISTS (SELECT 1 FROM product_variants variant WHERE variant.product_id = product.id)
+  UNION ALL
+  SELECT product.id, variant.id, product.name, variant.size, variant.color_name
+  FROM products product
+  JOIN product_variants variant ON variant.product_id = product.id
+  WHERE product.is_active = 1 AND variant.is_active = 1 AND variant.stock = 0
+    )
+    SELECT * FROM sold_out ORDER BY name, product_id, color, size, variant_id LIMIT 101
+  ` as AdminRestockTarget[];
+  return { targets: rows.slice(0, 100), truncated: rows.length > 100 };
+}
+
+export async function createAdminRestockSubscription(
+  db: Pick<Db, "batch">,
+  adminUserId: string,
+  input: { productId: string; variantId: string | null; email: string; requested: true },
+) {
+  if (input.requested !== true) throw new Error("Customer permission is required.");
+  const id = crypto.randomUUID();
+  const email = input.email.trim().toLowerCase();
+  const [created] = await db.batch([
+    {
+      query: `
+        INSERT INTO restock_subscriptions
+          (id, product_id, variant_id, variant_key, user_id, email, email_key, status)
+        SELECT ?, target.product_id, target.variant_id, COALESCE(target.variant_id, ''),
+          NULL, ?, ?, 'active'
+        FROM (${soldOutItems}) target
+        WHERE target.product_id = ? AND target.variant_id IS ?
+        ON CONFLICT(product_id, variant_key, email_key) DO NOTHING
+      `,
+      params: [id, email, email, input.productId, input.variantId],
+    },
+    {
+      query: `
+        INSERT INTO admin_activity_log (id, admin_user_id, action, entity_type, entity_id, summary)
+        SELECT ?, ?, 'created', 'restock_subscription', ?, 'Created a requested restock subscription.'
+        WHERE changes() = 1
+      `,
+      params: [crypto.randomUUID(), adminUserId, id],
+    },
+  ]);
+  return created === 1 ? { id } : null;
+}

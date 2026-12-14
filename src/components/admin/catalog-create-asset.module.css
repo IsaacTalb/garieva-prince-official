@@ -1,0 +1,21 @@
+.media {
+  display: grid;
+  gap: .75rem;
+  padding: clamp(14px, 2.5vw, 22px);
+  border: 1px dashed #aba6a2;
+  border-radius: 14px;
+  background: #faf8f6;
+  min-width: 0;
+}
+.media .label { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; font-weight: 700; color: #24201d; }
+.label small { font-weight: 500; color: #514b45; }
+.media p { margin: 0; overflow-wrap: anywhere; }
+.media input { width: 100%; min-width: 0; }
+.selection { display: grid; justify-items: start; gap: .65rem; min-width: 0; }
+.selection :is(img, video) {
+  width: min(100%, 20rem);
+  max-height: 14rem;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #efece8;
+}

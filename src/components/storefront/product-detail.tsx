@@ -7,6 +7,7 @@ import { AddToCart } from "@/components/checkout/add-to-cart";
 import { LiquidMaterial, LiquidSecondaryAction, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
 import { RestockNotificationForm } from "./restock-notification-form";
 import { colorKey, mediaForColor, type DetailMedia } from "./product-detail-data";
+import { measurementFields, type ProductSizeChart } from "@/schemas/product-size-chart";
 import styles from "./product-detail.module.css";
 import { useProductGallerySwipe } from "./product-gallery-swipe";
 
@@ -41,11 +42,12 @@ function colorPalette(variants: Variant[]): Palette[] {
   return [...groups.values()];
 }
 
-export function ProductDetail({ product, gallery, fallback, signedIn }: {
+export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart }: {
   product: Product;
   gallery: DetailMedia[];
   fallback: DetailMedia | null;
   signedIn: boolean;
+  sizeChart: ProductSizeChart | null;
 }) {
   const first = product.variants.find((variant) => variant.stock > 0) ?? product.variants[0];
   const [activeColor, setActiveColor] = useState(colorKey(first?.colorName ?? null));
@@ -88,6 +90,7 @@ export function ProductDetail({ product, gallery, fallback, signedIn }: {
   const price = selected?.price ?? product.price;
   const available = product.variants.length ? Boolean(selected && selected.stock > 0) : product.stock > 0;
   const tint = colors.find(({ key }) => key === (hoverColor ?? activeColor))?.hex;
+  const chartFields = measurementFields.filter((field) => sizeChart?.rows.some((row) => row[field] !== null));
   const publishedSizes = [...new Set(product.variants.flatMap(({ size }) => size ? [size] : []))];
 
   function chooseColor(key: string) {
@@ -207,7 +210,7 @@ export function ProductDetail({ product, gallery, fallback, signedIn }: {
           </details>
           <details>
             <summary>Size &amp; Fit</summary>
-            <p>Fit notes are not listed for this piece.</p>
+            <p>{sizeChart?.rows.length ? "Use the garment measurements to compare sizes." : "Fit notes are not listed for this piece."}</p>
             <LiquidSecondaryAction>
               <button type="button" onClick={() => { sizeDialog.current?.showModal(); setSizeOpen(true); }}>Size guide</button>
             </LiquidSecondaryAction>
@@ -227,11 +230,16 @@ export function ProductDetail({ product, gallery, fallback, signedIn }: {
       <dialog ref={sizeDialog} className={`${styles.dialog} ${glassHostClass}`} data-gp-glass="panel" aria-labelledby={dialogTitle} onClose={() => setSizeOpen(false)}>
         <LiquidMaterial show={sizeOpen} radius={12} />
         <h2 id={dialogTitle}>Size guide</h2>
-        <p>Garment measurements are not listed. The chart shows the sizes carried for this product.</p>
-        {publishedSizes.length > 0 ? <table>
-          <thead><tr><th scope="col">Listed size</th><th scope="col">Measurements</th></tr></thead>
-          <tbody>{publishedSizes.map((size) => <tr key={size}><th scope="row">{size}</th><td>Not listed</td></tr>)}</tbody>
-        </table> : <p>No size labels are listed for this piece.</p>}
+        {sizeChart?.rows.length ? <table>
+          <caption>Garment measurements ({sizeChart.unit})</caption>
+          <thead><tr><th scope="col">Size</th>{chartFields.map((field) => <th key={field} scope="col" style={{ textTransform: "capitalize" }}>{field}</th>)}</tr></thead>
+          <tbody>{sizeChart.rows.map((row) => <tr key={row.size}>
+            <th scope="row">{row.size}</th>
+            {chartFields.map((field) => <td key={field}>{row[field] ?? "—"}</td>)}
+          </tr>)}</tbody>
+        </table> : <p>{publishedSizes.length
+          ? `Garment measurements are not listed. Available size labels: ${publishedSizes.join(", ")}.`
+          : "No size labels or garment measurements are listed for this piece."}</p>}
         <p><a className="text-link" href="mailto:support@garievaprince.com">Ask support about fit</a></p>
         <form method="dialog"><button type="submit" autoFocus className="outline-button">Close</button></form>
       </dialog>

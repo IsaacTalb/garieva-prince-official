@@ -1,4 +1,4 @@
-import { HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { HeadObjectCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
 import {
   deleteProductImage, getProductImages, registerPublishedProductImage, reorderProductImages,
   setPrimaryProductImage, updateProductImage,
@@ -12,10 +12,30 @@ import {
 
 type RouteContext = { params: Promise<{ productId: string }> };
 
-export async function GET(_request: Request, { params }: RouteContext) {
+export async function GET(request: Request, { params }: RouteContext) {
   try {
     const { productId } = await params;
     await authorizeMedia(productId);
+    if (new URL(request.url).searchParams.get("published") === "1") {
+      const config = getR2Configuration();
+      const base = config.R2_PUBLIC_BASE_URL.replace(/\/$/, "");
+      const prefixes = [`product/${productId}/`, `garieva-prince/media/products/${productId}/`];
+      const results = await Promise.all(prefixes.map((Prefix) => getR2().send(new ListObjectsV2Command({
+        Bucket: config.R2_PUBLIC_BUCKET_NAME, Prefix, MaxKeys: 40,
+      }))));
+      const assets = results.flatMap(({ Contents }) => (Contents ?? []).flatMap(({ Key, Size }) => {
+        if (!Key || !Size) return [];
+        const extension = Key.split(".").at(-1)?.toLowerCase();
+        const type = extension === "gif" ? "gif" : extension === "mp4" || extension === "webm" ? "video"
+          : extension && ["avif", "jpg", "jpeg", "png", "webp"].includes(extension) ? "image" : null;
+        if (!type) return [];
+        try {
+          const canonical = canonicalPublicUrl(`${base}/${Key}`, base, productId);
+          return [{ name: Key.split("/").at(-1), url: canonical.url, type }];
+        } catch { return []; }
+      }));
+      return mediaResponse(true, "Published product assets loaded.", { assets, truncated: results.some(({ IsTruncated }) => IsTruncated) });
+    }
     return mediaResponse(true, "Gallery loaded.", await getProductImages(productId));
   } catch (error) { return mediaFailure(error); }
 }
