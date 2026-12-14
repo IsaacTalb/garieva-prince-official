@@ -42,9 +42,10 @@ async function firstPublishedMedia(ids: string[]) {
  return media;
 }
 
-export async function getPublishedProducts(search = "", options: { limit?: number } = {}): Promise<PublicProduct[]> {
+export async function getPublishedProducts(search = "", options: { limit?: number; offset?: number } = {}): Promise<PublicProduct[]> {
   const requested = options.limit ?? 48;
   const limit = Number.isFinite(requested) ? Math.min(48, Math.max(1, Math.trunc(requested))) : 48;
+  const offset = Number.isSafeInteger(options.offset) ? Math.max(0, options.offset ?? 0) : 0;
   const db = getDatabase();
   const term = search.trim().slice(0, 120);
   const rows = await db`
@@ -57,7 +58,7 @@ export async function getPublishedProducts(search = "", options: { limit?: numbe
         OR lower(COALESCE(description, '')) LIKE lower(${"%" + term + "%"})
       )
     ORDER BY created_at DESC, id DESC
-    LIMIT ${limit}
+    LIMIT ${limit} OFFSET ${offset}
   `;
 
   const media = await firstPublishedMedia(rows.map(row => String(row.id)));

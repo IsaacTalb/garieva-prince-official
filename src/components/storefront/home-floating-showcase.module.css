@@ -68,3 +68,36 @@
 @media (prefers-reduced-motion: reduce) {
   .piece .visual, .piece:hover .visual { transform: none; transition: none; }
 }
+
+.catalog {
+  max-width: 96rem;
+  min-height: 55svh;
+  margin-inline: auto;
+  padding: clamp(1.1rem, 4vw, 3.5rem) clamp(.8rem, 3vw, 2.5rem) clamp(2rem, 6vw, 5rem);
+  color: #221e1a;
+}
+.catalog .catalogSearch { width: min(100%, 29rem); max-width: none; margin: 0 auto clamp(.85rem, 2vw, 1.7rem); }
+.catalog .canvas {
+  border-radius: clamp(0rem, 2vw, 1.5rem);
+  padding-block: clamp(.85rem, 3vw, 2.4rem);
+}
+.catalogPages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-block-start: 1rem;
+}
+.catalogPages a,
+.catalogEmpty a {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  padding-inline: 14px;
+  font-weight: 650;
+  text-underline-offset: .18em;
+}
+.catalogPages a:focus-visible, .catalogEmpty a:focus-visible { outline: 2px solid #594d3b; outline-offset: 4px; }
+.catalogEmpty { display: grid; justify-items: center; text-align: center; min-height: 12rem; align-content: center; }
+.catalogEmpty p { margin: 0; }
