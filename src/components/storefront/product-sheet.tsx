@@ -20,6 +20,7 @@ export function ProductSheet({ open, title, children, onClose }: {
 
   useEffect(() => {
     const element = dialog.current;
+    const panel = surface.current;
     if (!element) return;
     if (!open) {
       if (element.open) element.close();
@@ -28,22 +29,22 @@ export function ProductSheet({ open, title, children, onClose }: {
     if (!element.open) element.showModal();
     if (!reduced()) {
       const start = performance.now();
-      surface.current?.style.setProperty("--sheet-shift", "28px");
+      panel?.style.setProperty("--sheet-shift", "28px");
       const enter = (now: number) => {
         const t = (now - start) / 1000;
         const displacement = 28 * (1 + 19 * t) * Math.exp(-19 * t);
         if (t > 0.45 || reduced() || displacement < 0.3) {
-          surface.current?.style.removeProperty("--sheet-shift");
+          panel?.style.removeProperty("--sheet-shift");
           return;
         }
-        surface.current?.style.setProperty("--sheet-shift", `${displacement}px`);
+        panel?.style.setProperty("--sheet-shift", `${displacement}px`);
         frame.current = requestAnimationFrame(enter);
       };
       frame.current = requestAnimationFrame(enter);
     }
     return () => {
       cancelAnimationFrame(frame.current);
-      surface.current?.style.removeProperty("--sheet-shift");
+      panel?.style.removeProperty("--sheet-shift");
     };
   }, [open]);
 
