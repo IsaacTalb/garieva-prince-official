@@ -7,8 +7,8 @@ import styles from "./product-detail.module.css";
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function ProductSheet({ open, title, children, onClose }: {
-  open: boolean; title: string; children: ReactNode; onClose(): void;
+export function ProductSheet({ open, title, children, onClose, hideTitle = false }: {
+  open: boolean; title: string; hideTitle?: boolean; children: ReactNode; onClose(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -104,8 +104,8 @@ export function ProductSheet({ open, title, children, onClose }: {
         <div className={styles.sheetGrab} aria-hidden="true" onPointerDown={grab} onPointerMove={pull}
           onPointerUp={(event) => release(event, true)} onPointerCancel={(event) => release(event, false)}
           onLostPointerCapture={(event) => release(event, false)}><span /></div>
-        <header className={styles.sheetHeader}>
-          <h2 ref={heading} tabIndex={-1} id={headingId}>{title}</h2>
+        <header className={styles.sheetHeader} data-compact={hideTitle || undefined}>
+          <h2 ref={heading} tabIndex={-1} id={headingId} className={hideTitle ? "sr-only" : undefined}>{title}</h2>
           <form method="dialog"><button type="submit" className={styles.iconControl} aria-label="Close product options"><X size={19} aria-hidden="true" /></button></form>
         </header>
         {open && children}

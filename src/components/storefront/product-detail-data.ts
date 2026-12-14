@@ -140,3 +140,11 @@ export function colorwayContrast(hex: string) {
   const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
   return luminance < 0.179 ? "#ffffff" : "#000000";
 }
+
+
+/** Keep a compact 2×2 image grid and never substitute textual cards for missing photography. */
+export function relatedProductPhotos<T extends { id: string; image_url: string | null }>(pieces: T[], productId: string) {
+  return pieces.filter((piece): piece is T & { image_url: string } =>
+    piece.id !== productId && typeof piece.image_url === "string" && piece.image_url.length > 0,
+  ).slice(0, 4);
+}

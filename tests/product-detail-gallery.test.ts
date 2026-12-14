@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { publishedProductKey, registeredProductAsset, resolveMediaRange } from "../src/lib/r2/public-product-assets";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
-import { carryChosenSize, selectedPurchaseVariant, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
+import { relatedProductPhotos, carryChosenSize, selectedPurchaseVariant, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
 const base = "https://media.example.test/assets";
 const asset = (id: string, input: Partial<ProductImage> = {}): ProductImage => ({
@@ -154,4 +154,16 @@ test("purchase sheets only carry an explicitly chosen size available in the next
   assert.equal(carryChosenSize(variants, "Blue"), undefined);
   const standard = { ...blackM, size: null };
   assert.equal(selectedPurchaseVariant([standard], ""), standard);
+});
+
+
+test("the product viewer recommends at most four other products with actual images", () => {
+  const pieces = [
+    { id: "current", image_url: "/images/current.webp" },
+    { id: "no-photo", image_url: null },
+    ...["a", "b", "c", "d", "e", "f"].map(id => ({ id, image_url: `/images/${id}.webp` })),
+  ];
+  const photos = relatedProductPhotos(pieces, "current");
+  assert.deepEqual(photos.map(({ id }) => id), ["a", "b", "c", "d"]);
+  assert.equal(relatedProductPhotos(pieces.slice(0, 2), "current").length, 0);
 });

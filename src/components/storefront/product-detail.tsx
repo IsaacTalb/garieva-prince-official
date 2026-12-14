@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Play, Plus, ShoppingBag } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Play, Plus, ShoppingBag } from "lucide-react";
 import { useRef, useState, type CSSProperties } from "react";
 import { AddToCart } from "@/components/checkout/add-to-cart";
 import { LiquidMaterial, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
@@ -38,9 +38,9 @@ function colorPalette(variants: DetailVariant[]): Palette[] {
   return [...groups.values()];
 }
 
-export type RelatedPiece = { id: string; slug: string; name: string; image_url: string | null; image_alt: string | null };
-type OpenPanel = "color" | "size" | "info" | "fit";
-const titles = { color: "Choose a color", size: "Choose a size", info: "Product information", fit: "Size guide" } as const;
+export type RelatedPiece = { id: string; slug: string; name: string; image_url: string; image_alt: string | null };
+type OpenPanel = "color" | "size" | "info" | "fit" | "related" | "notify";
+const titles = { color: "Choose a color", size: "Choose a size", info: "Product information", fit: "Size guide", related: "More from Garieva Prince", notify: "Restock alert" } as const;
 const priceText = (value: number) => `${value.toLocaleString("en-US")} MMK`;
 
 export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart, related = [] }: {
@@ -166,50 +166,59 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart,
           data-gp-glass="light" data-product-purchase-bar data-sheet-open={panel !== null || undefined}>
           <LiquidMaterial radius={26} show={!panel} />
           <div className={styles.purchaseHeading}>
-            <div><p className={styles.kicker}>Garieva Prince</p><h1 className={glassDisplayClass}>{product.name}</h1></div>
+            <h1 className={glassDisplayClass}>{product.name}</h1>
             <strong className={styles.price} aria-label="Price">{priceText(price)}</strong>
           </div>
 
           <div className={styles.purchaseOptions}>
             {activePalette && (activePalette.key || colors.length > 1) && (
-              <button type="button" className={styles.optionControl} aria-haspopup="dialog" onClick={() => setPanel("color")}>
+              <button type="button" className={styles.optionControl} aria-haspopup="dialog" aria-label={`Choose color: ${activePalette.label}`} onClick={() => setPanel("color")}>
                 <span aria-hidden="true" className={styles.swatch} style={{ backgroundColor: activePalette.hex || "#dedbd6" }} />
-                <span><small>Color</small><strong>{activePalette.label}</strong></span><Plus size={16} aria-hidden="true" />
+                <span><strong>{activePalette.label}</strong></span>
               </button>
             )}
             {hasSizeControl && (
-              <button type="button" className={styles.optionControl} aria-haspopup="dialog" onClick={() => setPanel("size")}>
-                <span><small>Size</small><strong>{selected?.size || "Choose a size"}</strong></span><ChevronDown size={16} aria-hidden="true" />
+              <button type="button" className={styles.optionControl} aria-haspopup="dialog" aria-label={selected?.size ? `Choose a size: ${selected.size}` : "Choose a size"} onClick={() => setPanel("size")}>
+                <span><strong>{selected?.size || "Choose a size"}</strong></span>
               </button>
             )}
             <button type="button" className={`${styles.optionControl} ${styles.infoControl}`} aria-haspopup="dialog" onClick={() => setPanel("info")}>Info</button>
           </div>
 
-          {activePalette && !activePalette.inStock && <p className={styles.stockNote}>This color is sold out. Select a size for restock alerts.</p>}
           <div className={styles.purchaseAction}>
-            {needsSize ? <button type="button" className="primary-link" aria-haspopup="dialog" onClick={() => setPanel("size")}>Choose a size</button>
+            {needsSize ? <button type="button" className="primary-link" aria-haspopup="dialog" aria-label="Add to Bag: choose a size first" onClick={() => setPanel("size")}>Add to Bag</button>
               : available ? <AddToCart key={selected?.id ?? "standard"} id={product.id} name={product.name}
                 stock={product.stock} price={product.price} variants={selected ? [selected] : []} compact />
-                : <RestockNotificationForm key={selected?.id ?? "standard"} productId={product.id} productStock={product.stock}
-                  variants={selected ? [selected] : []} signedIn={signedIn} compact />}
+                : <button type="button" className="primary-link" aria-haspopup="dialog" onClick={() => setPanel("notify")}>Notify me</button>}
           </div>
         </section>
 
-        <details className={styles.related}>
-          <summary>More from Garieva Prince <Plus className={styles.relatedPlus} size={19} aria-hidden="true" /></summary>
-          {related.length ? <ul className={styles.relatedGrid}>
-            {related.map((piece) => <li key={piece.id}>
-              <Link href={`/products/${piece.slug}`}>
-                {piece.image_url && <Image unoptimized width={176} height={176} src={piece.image_url}
-                  loading="lazy" alt={piece.image_alt ?? ""} />}
-                <span>{piece.name}</span>
-              </Link>
-            </li>)}
-          </ul> : <p><Link href="/products" className="text-link">Browse the shop</Link></p>}
-        </details>
+        <button type="button" className={`${styles.related} ${glassHostClass}`}
+          data-gp-glass="light" data-sheet-open={panel !== null || undefined}
+          aria-haspopup="dialog" onClick={() => setPanel("related")}>
+          <LiquidMaterial radius={24} show={!panel} />
+          <span>More from Garieva Prince</span><Plus size={19} aria-hidden="true" />
+        </button>
       </div>
 
-      <ProductSheet open={panel !== null} title={panel ? titles[panel] : "Product options"} onClose={() => setPanel(null)}>
+      <ProductSheet open={panel !== null} title={panel ? titles[panel] : "Product options"} hideTitle={panel === "related" && related.length > 0} onClose={() => setPanel(null)}>
+        {panel === "related" && (related.length ? (
+          <ul className={styles.relatedGrid} aria-label="More products">
+            {related.map((piece) => <li key={piece.id}>
+              <Link href={`/products/${piece.slug}`} aria-label={`View ${piece.name}`}>
+                <Image unoptimized width={224} height={224} src={piece.image_url}
+                  alt={piece.image_alt ?? piece.name} />
+              </Link>
+            </li>)}
+          </ul>
+        ) : <p className={styles.sheetHint}>No more product photos are published yet.</p>)}
+
+        {panel === "notify" && <div className={styles.purchaseAction}>
+          <p>{[activePalette?.key ? activePalette.label : "", selected?.size].filter(Boolean).join(" · ") || product.name}</p>
+          <RestockNotificationForm key={selected?.id ?? "standard"} productId={product.id}
+            productStock={product.stock} variants={selected ? [selected] : []} signedIn={signedIn} compact />
+        </div>}
+
         {panel === "color" && <ul className={styles.sheetOptions} aria-label="Colorways">
           {colors.map((color) => <li key={color.key}>
             <button type="button" aria-pressed={color.key === activeColor} onClick={() => chooseColor(color.key)}>
