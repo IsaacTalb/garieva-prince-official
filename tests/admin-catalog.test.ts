@@ -293,3 +293,26 @@ test("all record sections execute allowlisted pagination and empty filters witho
     assert.equal(first.records?.[24].id, "024"); assert.equal(second.records?.[0].id, "025");
   } finally { sqlite.close(); }
 });
+
+test("variant color swatches inherit and update across sizes of one product only", async () => {
+  const { database, execute, query, sqlite } = await createDatabase();
+  try {
+    execute("INSERT INTO products (id,name,slug,price) VALUES ('a','A','a',100),('b','B','b',100)");
+    const create = (productId: string, size: string, color: string, colorHex?: string) =>
+      parseCatalogInput({ action: "variant", productId, size, color, colorHex, price: null, active: true });
+    assert.equal(await saveCatalogOperation(database, "operator", create("a", "S", "Midnight", "#AA1122"), "a-s"), true);
+    assert.equal(await saveCatalogOperation(database, "operator", create("a", "M", "midnight"), "a-m"), true);
+    assert.equal(await saveCatalogOperation(database, "operator", create("b", "L", "Midnight", "#55ff11"), "b-l"), true);
+    assert.equal(await saveCatalogOperation(database, "operator", create("a", "XL", "MIDNIGHT", "#3322ff"), "a-xl"), true);
+    assert.deepEqual(query("SELECT id,color_hex,stock FROM product_variants ORDER BY id"), [
+      { id: "a-m", color_hex: "#3322ff", stock: 0 },
+      { id: "a-s", color_hex: "#3322ff", stock: 0 },
+      { id: "a-xl", color_hex: "#3322ff", stock: 0 },
+      { id: "b-l", color_hex: "#55ff11", stock: 0 },
+    ]);
+    assert.throws(() => create("a", "M", "midnight", "red"));
+    assert.throws(() => create("a", "M", "", "#3322ff"));
+  } finally {
+    sqlite.close();
+  }
+});

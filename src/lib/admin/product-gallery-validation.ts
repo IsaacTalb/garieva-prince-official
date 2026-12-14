@@ -10,6 +10,7 @@ export const assetMetadata = z.strictObject({
 });
 export const mediaMutation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("register"), url: productImageUrlSchema, media_type: productImageMediaTypeSchema, ...assetMetadata.shape }),
+  z.strictObject({ action: z.literal("publish_draft"), id: z.uuid() }),
   z.strictObject({ action: z.literal("metadata"), id: z.uuid(), ...assetMetadata.shape }).refine(
     ({ alt_text, color_variant, thumbnail_url }) => [alt_text, color_variant, thumbnail_url].some((value) => value !== undefined),
   ),
@@ -51,7 +52,7 @@ export class MediaError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-export async function limitedBytes(request: Request, limit: number) {
+export async function limitedBytes(request: Pick<Request, "headers" | "body">, limit: number) {
   if (Number(request.headers.get("content-length")) > limit) throw new MediaError("Upload exceeds the allowed size.", 413);
   const reader = request.body?.getReader();
   if (!reader) throw new MediaError("A request body is required.", 400);

@@ -16,7 +16,7 @@ export const catalogAdminInput = z.discriminatedUnion("action", [
     .refine((entry) => entry.table === "collections" || Boolean(entry.opensAt), "Drops require a release date."),
   z.strictObject({ action: z.literal("assignment"), table: campaign, id, productId: id, remove: z.boolean() }),
   z.strictObject({ action: z.literal("product"), id: id.optional(), name, slug, description, price: money, active: z.boolean() }),
-  z.strictObject({ action: z.literal("variant"), id: id.optional(), productId: id, size: z.string().trim().max(50), color: z.string().trim().max(50), price: money.nullable(), active: z.boolean() }),
+  z.strictObject({ action: z.literal("variant"), id: id.optional(), productId: id, size: z.string().trim().max(50), color: z.string().trim().max(50), colorHex: z.string().regex(/^#[0-9a-f]{6}$/i).transform(value => value.toLowerCase()).optional(), price: money.nullable(), active: z.boolean() }).refine(input => !input.colorHex || Boolean(input.color), "Name the colorway before selecting a swatch."),
   z.strictObject({ action: z.literal("category"), id, name, slug, active: z.boolean() }),
   z.strictObject({ action: z.literal("delete_variant"), id }),
   z.strictObject({ action: z.literal("grant_role"), email: z.string().trim().toLowerCase().pipe(z.email()), role: z.enum(["admin", "manager"]) }),
@@ -66,15 +66,22 @@ export async function saveCatalogOperation(
         params: [recordId, input.name, input.slug, input.description, input.price, Number(input.active)],
       };
       break;
-    case "variant":
+    case "variant": {
+      // A blank override inherits the stored swatch for the selected colorway.
+      const inherit = `(SELECT color_hex FROM product_variants
+        WHERE product_id=? AND lower(trim(color_name))=lower(?)
+        AND trim(color_name)<>'' AND color_hex IS NOT NULL
+        ORDER BY id LIMIT 1)`;
       statement = input.id ? {
-        query: "UPDATE product_variants SET size=?, color_name=?, price=?, is_active=? WHERE id=? AND product_id=?",
-        params: [input.size, input.color, input.price, Number(input.active), recordId, input.productId],
+        query: `UPDATE product_variants SET size=?, color_name=?, color_hex=COALESCE(?, ${inherit}), price=?, is_active=? WHERE id=? AND product_id=?`,
+        params: [input.size, input.color, input.colorHex ?? null, input.productId, input.color, input.price, Number(input.active), recordId, input.productId],
       } : {
-        query: "INSERT INTO product_variants (id,product_id,size,color_name,price,is_active) SELECT ?,id,?,?,?,? FROM products WHERE id=?",
-        params: [recordId, input.size, input.color, input.price, Number(input.active), input.productId],
+        query: `INSERT INTO product_variants (id,product_id,size,color_name,color_hex,price,is_active)
+          SELECT ?,id,?,?,COALESCE(?, ${inherit}),?,? FROM products WHERE id=?`,
+        params: [recordId, input.size, input.color, input.colorHex ?? null, input.productId, input.color, input.price, Number(input.active), input.productId],
       };
       break;
+    }
     case "category":
       statement = {
         query: "UPDATE categories SET name=?, slug=?, is_active=?, updated_at=datetime('now') WHERE id=?",
@@ -120,7 +127,7 @@ export async function saveCatalogOperation(
       case "campaign": return { table: input.table, name: input.name, slug: input.slug, status: input.status, opensAt: input.opensAt ?? null };
       case "assignment": return { table: input.table, productId: input.productId, removed: input.remove };
       case "product": return { name: input.name, slug: input.slug, description: input.description, price: input.price, active: input.active };
-      case "variant": return { productId: input.productId, size: input.size, color: input.color, price: input.price, active: input.active };
+      case "variant": return { productId: input.productId, size: input.size, color: input.color, colorHex: input.colorHex ?? null, price: input.price, active: input.active };
       case "category": return { name: input.name, slug: input.slug, active: input.active };
       case "delete_variant": return { deleted: true };
       case "grant_role": return { email: input.email, role: input.role };
@@ -128,13 +135,20 @@ export async function saveCatalogOperation(
     }
   })();
 
+  const auditId = crypto.randomUUID();
   const [changed] = await db.batch([
     statement,
     {
       query: `INSERT INTO audit_logs (id,actor_user_id,entity_type,entity_id,action,after_json)
         SELECT ?,?, 'catalog_admin', ?, ?, ? WHERE changes() > 0`,
-      params: [crypto.randomUUID(), actorId, recordId, input.action, JSON.stringify(auditDetails)],
+      params: [auditId, actorId, recordId, input.action, JSON.stringify(auditDetails)],
     },
+    ...(input.action === "variant" && input.colorHex ? [{
+      query: `UPDATE product_variants SET color_hex=?
+        WHERE product_id=? AND lower(trim(color_name))=lower(?) AND color_hex IS NOT ?
+          AND EXISTS (SELECT 1 FROM audit_logs WHERE id=?)`,
+      params: [input.colorHex, input.productId, input.color, input.colorHex, auditId],
+    }] : []),
   ]);
   return changed === 1;
 }

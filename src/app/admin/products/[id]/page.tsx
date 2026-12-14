@@ -21,7 +21,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   const colorways = record ? (await db`SELECT DISTINCT color_name FROM product_variants
     WHERE product_id=${id} AND color_name IS NOT NULL AND TRIM(color_name) <> '' ORDER BY color_name`
   ).map((row) => String(row.color_name)) : [];
-  const variants = record ? await db`SELECT id, product_id, size, color_name, stock, price, is_active
+  const variants = record ? await db`SELECT id, product_id, size, color_name, color_hex, stock, price, is_active
     FROM product_variants WHERE product_id = ${id}
     ORDER BY color_name COLLATE NOCASE, size COLLATE NOCASE, id LIMIT 101` : [];
   const sizeChart = record ? await getProductSizeChart(id) : null;
@@ -44,7 +44,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
                 {variants.slice(0, 100).map((variant) => (
                   <li key={String(variant.id)} style={{ marginBlock: 12 }}>
                     <strong>{String(variant.size ?? "Standard")} / {String(variant.color_name ?? "Standard")}</strong>
-                    <p>{Number(variant.stock).toLocaleString("en-US")} in stock · {Number(variant.is_active) === 1 ? "Visible in shop" : "Hidden"}</p>
+                    <p>{Number(variant.stock) === 0 ? "Sold out" : `${Number(variant.stock).toLocaleString("en-US")} in stock`} · {Number(variant.is_active) === 1 ? "Visible in shop" : "Hidden"}</p>
                     <CatalogEditor action="variant" record={variant} />
                     <CatalogOperationForm action="variant_stock" id={String(variant.id)} stock={Number(variant.stock)} />
                   </li>

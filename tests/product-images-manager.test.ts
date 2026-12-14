@@ -77,3 +77,35 @@ test("upload checks declared size, stream size, and format signatures", async ()
   await assert.rejects(limitedBytes(request(1, maxProductAssetBytes + 1), maxProductAssetBytes), { status: 413 });
   await assert.rejects(limitedBytes(request(13), 12), { status: 413 });
 });
+
+test("only explicitly supported staged product formats resolve to normalized public media", async () => {
+  const { publicationPlan, normalizeProductImage } = await import("../src/lib/admin/product-image-transform");
+  const photo = publicationPlan("item1", "id1", "image/jpeg", "https://cdn.example.org/assets");
+  assert.deepEqual(photo, {
+    originalKey: "cms-product-private/item1/id1.jpg", key: "product/item1/cms-id1.webp",
+    url: "https://cdn.example.org/assets/product/item1/cms-id1.webp", animated: false, poster: null,
+  });
+  assert.equal(publicationPlan("item1", "id1", "image/gif", "https://cdn.example.org").animated, true);
+  for (const type of ["image/svg+xml", "text/html", "video/mp4"]) {
+    assert.throws(() => publicationPlan("item1", "id1", type, "https://cdn.example.org"), { status: 415 });
+  }
+  const normalized = new TextEncoder().encode("RIFF0000WEBPnormalized");
+  const source = new Response(new TextEncoder().encode("GIF89a000000")).body!;
+  const fixture = {
+    input(body: ReadableStream<Uint8Array>) {
+      assert.equal(body, source);
+      return { transform(options: { fit: "scale-down" }) {
+        assert.equal(options.fit, "scale-down");
+        return { async output(options: { format: "image/webp"; anim: boolean; quality: number }) {
+          assert.deepEqual(options, { format: "image/webp", quality: 86, anim: true });
+          return { response: () => new Response(normalized, { headers: { "content-type": "image/webp" } }) };
+        } };
+      } };
+    },
+  };
+  assert.deepEqual(await normalizeProductImage(fixture, source, true), normalized);
+  const noTransform = { input: () => ({ transform: () => ({
+    output: async () => ({ response: () => new Response("GIF89a000000", { headers: { "content-type": "image/webp" } }) }),
+  }) }) };
+  await assert.rejects(normalizeProductImage(noTransform, source, false), /Invalid normalized image/);
+});

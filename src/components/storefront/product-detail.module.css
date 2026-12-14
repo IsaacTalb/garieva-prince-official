@@ -221,3 +221,32 @@
   .galleryArrows button { background: #fcfaf6; backdrop-filter: none; }
   .colors button:not([aria-pressed="true"]) { background: #f6f2ed; }
 }
+
+.detail {
+  color: var(--pdp-contrast, #000);
+}
+.detail::before {
+  inset: -10px 0;
+  border-radius: 0;
+  box-shadow: 0 0 0 100vmax var(--pdp-color, #eeeeec);
+  clip-path: inset(0 -100vmax);
+  background-color: var(--pdp-color, #eeeeec);
+  transition: none;
+}
+.stage {
+  background: color-mix(in srgb, var(--pdp-color, #eeeeec), var(--pdp-contrast, #000) 8%);
+  transition: none;
+}
+.info > :global(.eyebrow), .info > h1 { color: inherit; }
+.info > h1 { text-shadow: none; }
+.preview { color: inherit; }
+.soldOut { font-size: .75em; font-weight: 700; }
+.accordion, .purchase { color: #171717; }
+.purchase { padding: 12px; border-radius: 12px; background: #faf8f5; }
+.detail :is(button, a, summary, select, input):focus-visible {
+  outline: 2px solid #163dbe;
+  box-shadow: 0 0 0 3px #fff;
+}
+@media (max-width: 767px) {
+  .purchase { border-radius: 12px 12px 0 0; }
+}

@@ -1,7 +1,7 @@
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { z } from "zod";
 import { getR2, getR2Configuration } from "@/lib/r2/client";
-import { authorizeMedia, isAssetMime, MediaError, mediaFailure } from "../../support";
+import { authorizeMedia, isAssetMime, MediaError, mediaFailure, previewPath } from "../../support";
 
 type Context = { params: Promise<{ productId: string; imageId: string }> };
 
@@ -14,6 +14,7 @@ export async function GET(request: Request, { params }: Context) {
       SELECT stage.object_key, stage.content_type FROM product_media_staging stage
       JOIN product_images image ON image.id = stage.id AND image.product_id = stage.product_id
       WHERE stage.product_id = ${productId} AND stage.id = ${imageId} AND stage.state = 'ready'
+        AND image.url = ${previewPath(productId, imageId)}
     `;
     if (!record || !String(record.object_key).startsWith(`cms-product-private/${productId}/${imageId}.`)
       || !isAssetMime(record.content_type)) throw new MediaError("Private preview not found.", 404);

@@ -2,22 +2,8 @@
 
 import { Film, Upload } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { toast } from "sonner";
+import { accept, getMediaType, limit, MAX_PRODUCT_UPLOAD_BATCH, type ProductUpload } from "./catalog-create-asset-queue";
 import styles from "./catalog-create-asset.module.css";
-
-const limit = 5 * 1024 * 1024;
-const types: Record<string, string> = {
-  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
-  gif: "image/gif", mp4: "video/mp4", webm: "video/webm",
-};
-const allowedTypes = [...new Set(Object.values(types))];
-const accept = [...allowedTypes, ...Object.keys(types).map((extension) => `.${extension}`)].join(",");
-
-function getMediaType(file: File) {
-  if (allowedTypes.includes(file.type)) return file.type;
-  if (file.type && file.type !== "application/octet-stream") return "";
-  return types[file.name.split(".").at(-1)?.toLowerCase() ?? ""] ?? "";
-}
 
 export function CatalogCreateAssetField({ file, onChange }: {
   file: File | null;
@@ -74,24 +60,74 @@ export function CatalogCreateAssetField({ file, onChange }: {
   );
 }
 
-export async function stageCreatedCatalogAsset({ action, table, id, file }: {
-  action: "product" | "campaign";
-  table?: "collections" | "drops";
-  id: string;
-  file: File;
+export function ProductUploadField({ entries, onChange, disabled, label = "Choose product photos, videos or GIFs" }: {
+  entries: ProductUpload[];
+  onChange: (entries: ProductUpload[]) => void;
+  disabled?: boolean;
+  label?: string;
 }) {
-  if (action === "campaign" && !table) throw new Error("The campaign type is missing.");
-  const mediaType = getMediaType(file);
-  if (!mediaType || file.size < 1 || file.size > limit) throw new Error("Choose a supported file up to 5 MiB.");
-  const endpoint = action === "product"
-    ? `/api/admin/products/${encodeURIComponent(id)}/images`
-    : `/api/admin/campaign-cover/draft?${new URLSearchParams({ kind: table!, id })}`;
-  const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": mediaType }, body: file });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || result?.success !== true) {
-    throw new Error(typeof result?.message === "string" ? result.message : "Private upload failed.");
+  const help = useId();
+  const input = useId();
+  const [selectionError, setSelectionError] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const current = entries.find(({ status }) => status === "uploading");
+  const done = entries.filter(({ status }) => status === "done" || status === "private" || status === "unconfirmed").length;
+  function select(files: FileList | File[]) {
+    if (disabled) return;
+    const next = [...entries];
+    const issues: string[] = [];
+    for (const file of Array.from(files)) {
+      if (!getMediaType(file) || file.size < 1 || file.size > limit) {
+        issues.push(`${file.name}: unsupported file or larger than 5 MiB.`);
+        continue;
+      }
+      if (next.some((entry) => entry.file.name === file.name && entry.file.size === file.size
+        && entry.file.lastModified === file.lastModified)) continue;
+      if (next.length >= MAX_PRODUCT_UPLOAD_BATCH) {
+        issues.push(`Choose up to ${MAX_PRODUCT_UPLOAD_BATCH} files per batch.`);
+        break;
+      }
+      next.push({ key: crypto.randomUUID(), file, status: "queued" });
+    }
+    setSelectionError(issues.join(" "));
+    onChange(next);
   }
-  const message = typeof result.message === "string" ? result.message : "Private draft uploaded.";
-  if (/activity log/i.test(message)) toast.warning(message);
-  else toast.success(message);
+
+  return (
+    <div className={styles.media} data-over={dragging}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); if (!disabled) setDragging(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
+      onDrop={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(false); select(e.dataTransfer.files); } }}>
+      <label className={styles.label} htmlFor={input}><Upload size={18} aria-hidden="true" />{label}</label>
+      <p id={help}>Select or drop up to {MAX_PRODUCT_UPLOAD_BATCH} files. JPEG, PNG, WebP, GIF, MP4 or WebM, up to 5 MiB each.</p>
+      <input id={input} type="file" multiple accept={accept} aria-describedby={help} disabled={disabled}
+        onChange={(e) => { if (e.currentTarget.files) select(e.currentTarget.files); e.currentTarget.value = ""; }} />
+      {selectionError && <p role="alert">{selectionError}</p>}
+      {entries.length > 0 && <>
+        <p role="status">{done} of {entries.length} files processed.{current ? ` ${current.message} ${current.file.name}` : ""}</p>
+        <ul className={styles.queue}>
+          {entries.map((entry) => <li key={entry.key} className={styles.selection}>
+            <QueuedPreview file={entry.file} />
+            <p>{entry.file.name}</p>
+            <p>{entry.message ?? "Ready to upload"}</p>
+            {!disabled && (entry.status === "queued" || entry.status === "failed") && <button type="button" className="outline-button"
+              aria-label={`Remove ${entry.file.name}`} onClick={() => onChange(entries.filter(({ key }) => key !== entry.key))}>Remove</button>}
+          </li>)}
+        </ul>
+      </>}
+    </div>
+  );
+}
+
+function QueuedPreview({ file }: { file: File }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    const frame = requestAnimationFrame(() => setUrl(objectUrl));
+    return () => { cancelAnimationFrame(frame); URL.revokeObjectURL(objectUrl); };
+  }, [file]);
+  if (!url) return null;
+  if (getMediaType(file).startsWith("video/")) return <video src={url} controls preload="metadata" aria-label={`${file.name} preview`} />;
+  // eslint-disable-next-line @next/next/no-img-element -- Browser-local blob cannot be optimized.
+  return <img src={url} alt="" loading="lazy" />;
 }

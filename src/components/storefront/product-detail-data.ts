@@ -66,3 +66,14 @@ export function mediaForColor(
   if (shared.length) return shared;
   return fallback ? [fallback] : [];
 }
+
+export function colorwayContrast(hex: string) {
+  const value = /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(hex) ? hex.slice(1) : "eeeeec";
+  const rgb = value.length === 3 ? [...value].map((digit) => digit.repeat(2)).join("") : value;
+  const linear = rgb.match(/../g)!.map((pair) => {
+    const value = Number.parseInt(pair, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  return luminance < 0.179 ? "#ffffff" : "#000000";
+}

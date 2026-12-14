@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { AddToCart } from "@/components/checkout/add-to-cart";
 import { LiquidMaterial, LiquidSecondaryAction, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
 import { RestockNotificationForm } from "./restock-notification-form";
-import { colorKey, mediaForColor, type DetailMedia } from "./product-detail-data";
+import { colorKey, colorwayContrast, mediaForColor, type DetailMedia } from "./product-detail-data";
 import { measurementFields, type ProductSizeChart } from "@/schemas/product-size-chart";
 import styles from "./product-detail.module.css";
 import { useProductGallerySwipe } from "./product-gallery-swipe";
@@ -27,7 +27,7 @@ type Product = {
   stock: number;
   variants: Variant[];
 };
-type Palette = { key: string; label: string; hex: string };
+type Palette = { key: string; label: string; hex: string; inStock: boolean };
 
 function colorPalette(variants: Variant[]): Palette[] {
   const groups = new Map<string, Palette>();
@@ -35,9 +35,11 @@ function colorPalette(variants: Variant[]): Palette[] {
     const key = colorKey(variant.colorName);
     const hex = variant.colorHex && /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(variant.colorHex)
       ? variant.colorHex : "";
-    if (!groups.has(key) || (hex && !groups.get(key)?.hex)) {
-      groups.set(key, { key, label: variant.colorName?.trim() || "Standard", hex });
-    }
+    const group = groups.get(key);
+    groups.set(key, {
+      key, label: group?.label ?? (variant.colorName?.trim() || "Standard"),
+      hex: group?.hex || hex, inStock: Boolean(group?.inStock || variant.stock > 0),
+    });
   }
   return [...groups.values()];
 }
@@ -73,8 +75,11 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   const colors = colorPalette(product.variants);
   const sizes = product.variants.filter((variant) => colorKey(variant.colorName) === activeColor);
   const selected = sizes.find((variant) => variant.id === variantId) ?? sizes[0];
+  const displayColor = hoverColor ?? activeColor;
+  const previewing = displayColor !== activeColor;
+  const previewLabel = colors.find(({ key }) => key === displayColor)?.label;
   const visibleMedia = colors.some((color) => color.key)
-    ? mediaForColor(gallery, activeColor, fallback)
+    ? mediaForColor(gallery, displayColor, fallback)
     : gallery.length ? gallery : fallback ? [fallback] : [];
   const media = visibleMedia.find((asset) => asset.id === selectedMedia) ?? visibleMedia[0];
   const activeMediaIndex = media ? visibleMedia.indexOf(media) : -1;
@@ -89,22 +94,24 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   const swipe = useProductGallerySwipe({ enabled: canSwipe, onStep: stepMedia, layer: swipeLayer });
   const price = selected?.price ?? product.price;
   const available = product.variants.length ? Boolean(selected && selected.stock > 0) : product.stock > 0;
-  const tint = colors.find(({ key }) => key === (hoverColor ?? activeColor))?.hex;
+  const tint = colors.find(({ key }) => key === displayColor)?.hex || "#eeeeec";
+  const contrast = colorwayContrast(tint);
   const chartFields = measurementFields.filter((field) => sizeChart?.rows.some((row) => row[field] !== null));
   const publishedSizes = [...new Set(product.variants.flatMap(({ size }) => size ? [size] : []))];
 
   function chooseColor(key: string) {
     const options = product.variants.filter((variant) => colorKey(variant.colorName) === key);
-    const preferred = options.find((variant) => variant.size === selected?.size) ??
-      options.find((variant) => variant.stock > 0) ?? options[0];
+    const preferred = options.find((variant) => variant.size === selected?.size && variant.stock > 0) ??
+      options.find((variant) => variant.stock > 0) ?? options.find((variant) => variant.size === selected?.size) ?? options[0];
     setActiveColor(key);
+    setHoverColor(null);
     setVariantId(preferred?.id ?? "");
     setSelectedMedia(null);
     setPlayedMedia(null);
   }
 
   return (
-    <article className={styles.detail} style={{ "--pdp-color": tint || "#eeeeec", "--pdp-bar-height": barHeight ? `${barHeight}px` : undefined } as CSSProperties}>
+    <article className={styles.detail} style={{ "--pdp-color": tint, "--pdp-contrast": contrast, "--pdp-bar-height": barHeight ? `${barHeight}px` : undefined } as CSSProperties}>
       <section className={styles.gallery} aria-label="Product media">
         <div className={styles.stage} data-swipe-enabled={canSwipe ? "true" : undefined}
           onPointerDown={swipe.onPointerDown} onPointerMove={swipe.onPointerMove} onPointerUp={swipe.onPointerUp}
@@ -173,14 +180,16 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
           <legend>Colorway</legend>
           {colors.map((color) => (
             <button type="button" key={color.key} aria-pressed={color.key === activeColor}
+              aria-label={color.inStock ? color.label : `Preview ${color.label}, sold out`}
               onMouseEnter={() => setHoverColor(color.key)} onMouseLeave={() => setHoverColor(null)}
               onFocus={() => setHoverColor(color.key)} onBlur={() => setHoverColor(null)}
               onClick={() => chooseColor(color.key)}>
               {color.hex && <span aria-hidden="true" className={styles.swatch} style={{ backgroundColor: color.hex }} />}
-              {color.label}
+              {color.label}{!color.inStock && <span className={styles.soldOut}>Sold out</span>}
             </button>
           ))}
         </fieldset>}
+        {previewing && <p className={styles.preview} role="status">Previewing {previewLabel}. {colors.find(({ key }) => key === displayColor)?.inStock ? "Select it to shop this color." : "This color is sold out."}</p>}
         <h1 className={glassDisplayClass}>{product.name}</h1>
         <div className={`${styles.purchase} ${glassHostClass}`} ref={purchaseBar} data-gp-glass="purchase" data-product-purchase-bar>
           <LiquidMaterial radius={18} viewport="mobile" />
@@ -203,6 +212,8 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
               productStock={product.stock} variants={selected ? [selected] : []} signedIn={signedIn} compact />
           }
         </div>
+        {colors.some((color) => color.key === activeColor && !color.inStock) &&
+          <p className={styles.preview}>This colorway is sold out. You can preview it or request a restock notification.</p>}
         <section className={styles.accordion} aria-label="Product information">
           <details open>
             <summary>Details</summary>

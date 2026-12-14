@@ -1,20 +1,43 @@
 import "server-only";
 import { getDatabase } from "./client";
 import { publicProductSchema, type PublicProduct } from "@/schemas/catalog";
+import { publicProductAssetUrl } from "@/components/storefront/product-detail-data";
 
 function publicMediaUrl(key: unknown): string | null {
  const base = process.env.R2_PUBLIC_BASE_URL;
  if (!base || typeof key !== "string" || !/^product\/[a-zA-Z0-9_-]+\/[a-f0-9-]+\.webp$/.test(key)) return null;
  try { const url = new URL(base); if (url.protocol !== "https:") return null; return `${base.replace(/\/$/, "")}/${key}`; } catch { return null; }
 }
-async function firstPublishedMedia(ids: string[]) {
+async function firstPublishedMedia(ids: string[], includeGallery = true) {
+ if (!ids.length) return new Map<string, { image_url: string | null; image_alt: string | null }>();
  const rows = await getDatabase()`SELECT product_id, object_key, alt_text FROM (
   SELECT pm.product_id, pm.object_key, pm.alt_text,
     ROW_NUMBER() OVER (PARTITION BY pm.product_id ORDER BY COALESCE(pm.position,0), pm.id) AS rank
   FROM product_media pm JOIN products p ON p.id=pm.product_id
   WHERE p.is_active=1 AND pm.product_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
  ) WHERE rank=1`;
- return new Map(rows.map(row => [String(row.product_id), { image_url: publicMediaUrl(row.object_key), image_alt: row.alt_text ?? null }]));
+ const media = new Map<string, { image_url: string | null; image_alt: string | null }>(
+  rows.map(row => [String(row.product_id), { image_url: publicMediaUrl(row.object_key), image_alt: row.alt_text ?? null }])
+ );
+ if (!includeGallery) return media;
+ const gallery = await getDatabase()`
+  SELECT product_id, url, thumbnail_url, alt_text, media_type
+  FROM product_images
+  WHERE product_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+    AND url NOT LIKE '/api/%'
+  ORDER BY product_id, is_primary DESC, sort_order, created_at, id
+ `;
+ const picked = new Set<string>();
+ for (const row of gallery) {
+  const id = String(row.product_id);
+  if (picked.has(id)) continue;
+  const asset = row.media_type === "image" ? row.thumbnail_url ?? row.url : row.thumbnail_url;
+  const url = publicProductAssetUrl(typeof asset === "string" ? asset : null, process.env.R2_PUBLIC_BASE_URL);
+  if (!url || !/\.(?:jpe?g|png|webp|avif|img)$/i.test(url)) continue;
+  media.set(id, { image_url: url, image_alt: typeof row.alt_text === "string" ? row.alt_text : null });
+  picked.add(id);
+ }
+ return media;
 }
 
 export async function getPublishedProducts(search = ""): Promise<PublicProduct[]> {
@@ -89,7 +112,9 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
   const [row] = rows;
   if (!row) return null;
 
-  const media = await firstPublishedMedia([String(row.id)]);
+  // Detail renders the full gallery separately. Keep its legacy fallback independent
+  // so that another colorway's first photo never becomes a universal fallback.
+  const media = await firstPublishedMedia([String(row.id)], false);
   return {
     ...publicProductSchema.parse({
       ...row,

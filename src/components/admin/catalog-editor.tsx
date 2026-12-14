@@ -5,7 +5,8 @@ import { notifyAdminError, reportAdminResult } from "@/components/admin/report-a
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "@/components/ui/interactive";
-import { CatalogCreateAssetField, stageCreatedCatalogAsset } from "./catalog-create-asset";
+import { CatalogCreateAssetField, ProductUploadField } from "./catalog-create-asset";
+import { runProductUploads, stageCreatedCatalogAsset, type ProductUpload } from "./catalog-create-asset-queue";
 import styles from "./catalog-forms.module.css";
 
 type Option = { id: string; name: string };
@@ -20,6 +21,11 @@ type Props = {
 export function CatalogEditor({ action, table, record, products = [], open = false }: Props) {
   const router = useRouter();
   const [assetFile, setAssetFile] = useState<File | null>(null);
+  const [productUploads, setProductUploads] = useState<ProductUpload[]>([]);
+  const [createdProductId, setCreatedProductId] = useState("");
+  const [visible, setVisible] = useState(Number(record?.is_active) === 1);
+  const [publishPhotos, setPublishPhotos] = useState(true);
+  const [colorHex, setColorHex] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
@@ -71,7 +77,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
           price: Number(read("price")), active: form.has("active") };
         break;
       case "variant":
-        payload = { ...payload, productId: record ? text("product_id") : read("productId"), size: read("size"), color: read("color"),
+        payload = { ...payload, productId: record ? text("product_id") : read("productId"), size: read("size"), color: read("color"), colorHex: colorHex.trim() || undefined,
           price: read("price") ? Number(read("price")) : null, active: form.has("active") };
         break;
       case "grant_role":
@@ -83,7 +89,24 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
       setConfirmation(payload);
       return;
     }
-    await save(payload);
+    if (createdProductId) await uploadForProduct(createdProductId);
+    else await save(payload);
+  }
+
+  async function uploadForProduct(id: string) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const { failed, needsReview } = await runProductUploads(id, productUploads, visible && publishPhotos,
+        (key, status, message) => setProductUploads((entries) => entries.map((entry) =>
+          entry.key === key ? { ...entry, status, message } : entry)));
+      if (failed || needsReview) {
+        setMessageIsError(true);
+        setMessage("The product was created. Review the upload results below. Retry failed files here or open the gallery.");
+      } else {
+        router.push(`/admin/products/${encodeURIComponent(id)}`);
+      }
+    } finally { setBusy(false); }
   }
 
   async function save(payload: Record<string, unknown>) {
@@ -102,6 +125,11 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
       if (result.success) {
         const createdId = result.data?.id;
         if (!record && (action === "product" || action === "campaign") && typeof createdId === "string" && createdId) {
+          if (action === "product") {
+            setCreatedProductId(createdId);
+            await uploadForProduct(createdId);
+            return;
+          }
           if (assetFile) {
             try {
               await stageCreatedCatalogAsset({ action, table, id: createdId, file: assetFile });
@@ -110,8 +138,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
               notifyAdminError(`The record was created. ${reason} Retry the upload from the record’s edit screen.`);
             }
           }
-          if (action === "product") router.push(`/admin/products/${encodeURIComponent(createdId)}`);
-          else if (table) router.push(`/admin/campaign-cover/${table}/${encodeURIComponent(createdId)}`);
+          if (table) router.push(`/admin/campaign-cover/${table}/${encodeURIComponent(createdId)}`);
         } else {
           router.refresh();
         }
@@ -132,6 +159,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
           <h2>{heading}</h2>
           {resource && <p>{descriptions[resource]}</p>}
         </header>
+        {!createdProductId && <>
         {["campaign", "product", "category"].includes(action) && <fieldset className={styles.group}><legend>Storefront details</legend><div className={styles.grid}>
           <label>Name<input name="name" required maxLength={100} defaultValue={text("name")} /></label>
           <label>URL handle<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={text("slug")} /><small>Lowercase letters, numbers and hyphens only.</small></label>
@@ -151,25 +179,35 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
         {action === "assignment" && <label><input type="checkbox" name="remove" /> Remove assignment</label>}
         {action === "variant" && <fieldset className={styles.group}><legend>Variant options</legend><div className={styles.grid}>
           <label>Size<input name="size" maxLength={50} defaultValue={text("size")} /></label>
-          <label>Color<input name="color" maxLength={50} defaultValue={text("color_name")} /></label>
+          <label>Colorway name<input name="color" maxLength={50} defaultValue={text("color_name")} placeholder="e.g. Midnight Blue" /></label>
+          <label>Custom swatch (hex)<input value={colorHex} onChange={(event) => setColorHex(event.currentTarget.value)} maxLength={7} pattern="#[0-9a-fA-F]{6}" placeholder={text("color_hex") || "#222222"} /><small>Optional. An override applies to every size with this colorway name.</small></label>
+          <label>Pick a swatch<input type="color" value={/^#[0-9a-f]{6}$/i.test(colorHex) ? colorHex : /^#[0-9a-f]{6}$/i.test(text("color_hex")) ? text("color_hex") : "#222222"} onChange={(event) => setColorHex(event.currentTarget.value)} /></label>
+          {record && <p>Availability: {Number(record.stock) === 0 ? "Sold out" : `${Number(record.stock)} in stock`}. To update quantity, use the stock editor. Hiding a variant does not change its stock.</p>}
           <label><input type="checkbox" name="active" defaultChecked={record ? Number(record.is_active) === 1 : true} /> Visible in shop</label>
         </div></fieldset>}
         {(action === "product" || action === "variant") &&
           <label>Price (MMK){action === "variant" && " · Optional"}<input type="number" name="price" min={0} max={1000000000} required={action === "product"} defaultValue={text("price")} /></label>}
         {(action === "product" || action === "category") &&
-          <label><input type="checkbox" name="active" defaultChecked={Number(record?.is_active) === 1} /> Visible</label>}
+          <label><input type="checkbox" name="active" checked={visible} onChange={(event) => setVisible(event.currentTarget.checked)} /> Visible</label>}
         {action === "grant_role" && <>
           <label>Verified user email<input name="email" type="email" required maxLength={255} /></label>
           <label>Role<select name="role"><option value="admin">Admin</option><option value="manager">Manager</option></select></label>
         </>}
         {action === "delete_variant" && <p>Deletion is allowed only with zero stock and no order, garment, cart, restock, or audit references.</p>}
+        </>}
         {isAssetCreate && <fieldset className={styles.group}>
           <legend>Storefront media</legend>
-          <CatalogCreateAssetField file={assetFile} onChange={setAssetFile} />
+          {action === "product" ? <>
+            <p>Uploads start as private drafts. Open the product gallery to review, reorder, and publish them. Videos remain private unless you attach a verified public video.</p>
+            <ProductUploadField entries={productUploads} onChange={setProductUploads} disabled={busy} />
+            {visible && !createdProductId && <label><input type="checkbox" checked={publishPhotos} disabled={busy}
+              onChange={(event) => setPublishPhotos(event.currentTarget.checked)} /> Publish selected photos and GIFs to the storefront when saved</label>}
+          </> : <CatalogCreateAssetField file={assetFile} onChange={setAssetFile} />}
         </fieldset>}
         <div className={styles.footer}>
-          <button type="submit" disabled={busy} className="primary-link">
-            {busy ? "Saving…" : isCreate && resource ? heading : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save changes"}
+          {createdProductId && <a className="outline-button" href={`/admin/products/${encodeURIComponent(createdProductId)}`}>Open product gallery</a>}
+          <button type="submit" disabled={busy || Boolean(createdProductId && !productUploads.some(({ status }) => status === "failed" || status === "queued"))} className="primary-link">
+            {busy ? "Saving…" : createdProductId ? "Upload remaining files" : isCreate && resource ? heading : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save changes"}
           </button>
         </div>
         {message && <p role={messageIsError ? "alert" : "status"} aria-live="polite" className="form-message">{message}</p>}

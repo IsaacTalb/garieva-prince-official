@@ -3,6 +3,7 @@ import {
   deleteProductImage, getProductImages, registerPublishedProductImage, reorderProductImages,
   setPrimaryProductImage, updateProductImage,
 } from "@/lib/db/d1/product_images";
+import { publishProductImageDraft } from "@/lib/admin/publish-product-image";
 import { getR2, getR2Configuration } from "@/lib/r2/client";
 import {
   authorizeMedia, canonicalPublicUrl, isAssetMime, limitedBytes, logProductMedia,
@@ -72,6 +73,10 @@ export async function POST(request: Request, { params }: RouteContext) {
       const parsed = mediaMutation.safeParse(input);
       if (!parsed.success) throw new MediaError("Review the submitted gallery fields.", 400);
       const value = parsed.data;
+      if (value.action === "publish_draft") {
+        const image = await publishProductImageDraft(productId, value.id, actorId, name);
+        return mediaResponse(true, "Photo published. It is visible when the product is live.", image);
+      }
       if (value.action === "register") {
         const url = await inspectPublicAsset(productId, value.url, value.media_type);
         const thumbnail = value.thumbnail_url ? await inspectPublicAsset(productId, value.thumbnail_url, "image") : null;
@@ -125,7 +130,7 @@ export async function POST(request: Request, { params }: RouteContext) {
         AND (SELECT COUNT(*) FROM product_images WHERE product_id=?) < 100
         AND (SELECT COUNT(*) FROM product_media_staging WHERE product_id=? AND object_key LIKE 'cms-product-private/%'
           AND (state='reserved' OR (state='ready' AND EXISTS (SELECT 1 FROM product_images WHERE id=product_media_staging.id AND product_id=product_media_staging.product_id)))) < 20
-        AND (SELECT COUNT(*) FROM product_media_staging WHERE actor_user_id=? AND datetime(created_at)>datetime('now','-1 minute')) < 10`,
+        AND (SELECT COUNT(*) FROM product_media_staging WHERE actor_user_id=? AND datetime(created_at)>datetime('now','-1 minute')) < 20`,
       params: [id, productId, actorId, objectKey, asset.mime, bytes.byteLength, productId, productId, productId, actorId],
     }]);
     if (reserved !== 1) throw new MediaError("Gallery or upload limit reached, or the product is unavailable.", 409);
@@ -147,6 +152,8 @@ export async function POST(request: Request, { params }: RouteContext) {
       throw new MediaError("Upload could not be finalized. The private staging entry was retained for review.", 503);
     }
     const logged = await logProductMedia(actorId, "created", id, `Uploaded private gallery media for ${name}`);
-    return mediaResponse(true, logged ? "Private preview uploaded. It is not published." : "Private preview uploaded. Activity logging failed.", await getProductImages(productId), 201);
+    const response = mediaResponse(true, logged ? "Private preview uploaded. It is not published." : "Private preview uploaded. Activity logging failed.", await getProductImages(productId), 201);
+    response.headers.set("X-Product-Image-Id", id);
+    return response;
   } catch (error) { return mediaFailure(error); }
 }

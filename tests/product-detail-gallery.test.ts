@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
-import { mediaForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
+import { colorwayContrast, mediaForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
 const base = "https://media.example.test/assets";
 const asset = (id: string, input: Partial<ProductImage> = {}): ProductImage => ({
@@ -56,4 +56,12 @@ test("gallery gives primary assets priority and never shows another color's asse
   assert.deepEqual(mediaForColor(rows, "charcoal", null).map(({ id }) => id), ["cover", "later"]);
   assert.deepEqual(mediaForColor(rows, "blue", null).map(({ id }) => id), ["shared"]);
   assert.deepEqual(mediaForColor(rows.filter(({ id }) => id !== "shared"), "blue", null), []);
+});
+
+test("colorway text switches for black, blue, near-white and medium gray", () => {
+  assert.equal(colorwayContrast("#000"), "#ffffff");
+  assert.equal(colorwayContrast("#17368c"), "#ffffff");
+  assert.equal(colorwayContrast("#efefef"), "#000000");
+  assert.equal(colorwayContrast("#777"), "#000000");
+  assert.equal(colorwayContrast("invalid"), "#000000");
 });
