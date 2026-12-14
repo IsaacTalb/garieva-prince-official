@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getPublishedCampaigns } from "@/lib/db/d1/published-campaigns";
 import { getCampaignCovers } from "@/lib/db/d1/campaign-covers";
-import { isCampaignCoverOnPublicCdn } from "@/schemas/campaign-cover";
+import { isValidCampaignMedia } from "@/schemas/campaign-cover";
 import { CampaignCover } from "./campaign-cover";
 import { EmptyState } from "@/components/shared/empty-state";
 
@@ -20,7 +20,7 @@ export async function CampaignList({ kind }: { kind: "collections" | "drops" }) 
         const cover = covers?.get(entry.id);
         return (
         <article className="content-card" key={entry.id}>
-          {cover && isCampaignCoverOnPublicCdn(cover.media_url, process.env.R2_PUBLIC_BASE_URL) && <CampaignCover cover={cover} />}
+          {cover && isValidCampaignMedia(cover.media_url, kind, entry.id, process.env.R2_PUBLIC_BASE_URL) && <CampaignCover cover={cover} />}
           {kind === "drops" && <p className="eyebrow">{entry.opened ? "Live now" : "Coming soon"}</p>}
           <h2>{entry.name}</h2>
           {entry.description && <p>{entry.description}</p>}

@@ -116,6 +116,11 @@ export function carryChosenSize<T extends DetailVariant>(variants: T[], color: s
   return sizesForColor(variants, color).find((option) => colorKey(option.size) === colorKey(selected.size));
 }
 
+/** Match admin's rule: only distinct, named colorways require tagged media. */
+export function requiresColorSpecificMedia(variants: DetailVariant[]) {
+  return new Set(variants.map(({ colorName }) => colorKey(colorName)).filter(Boolean)).size > 1;
+}
+
 export function mediaForColor(
   media: DetailMedia[],
   color: string,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { publishedProductKey, registeredProductAsset, resolveMediaRange } from "../src/lib/r2/public-product-assets";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
-import { relatedProductPhotos, carryChosenSize, selectedPurchaseVariant, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
+import { relatedProductPhotos, requiresColorSpecificMedia, carryChosenSize, selectedPurchaseVariant, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
 const base = "https://media.example.test/assets";
 const asset = (id: string, input: Partial<ProductImage> = {}): ProductImage => ({
@@ -166,4 +166,16 @@ test("the product viewer recommends at most four other products with actual imag
   const photos = relatedProductPhotos(pieces, "current");
   assert.deepEqual(photos.map(({ id }) => id), ["a", "b", "c", "d"]);
   assert.equal(relatedProductPhotos(pieces.slice(0, 2), "current").length, 0);
+});
+
+test("only distinct named colors require tagged media; standard sizes do not hide photos", () => {
+  const standard = { id: "std", colorName: null, colorHex: null, size: "L", stock: 5, price: 90000 };
+  const black = { ...standard, id: "black", colorName: " Black ", price: 110000 };
+  const blue = { ...black, id: "blue", colorName: "Blue", price: 120000 };
+  const rows = publicProductGallery([asset("shared"), asset("blue", { color_variant: "Blue" })], base);
+  assert.equal(requiresColorSpecificMedia([standard, black, { ...black, colorName: "BLACK" }]), false);
+  assert.deepEqual(mediaForColor(rows, "Black", null, { exactOnly: requiresColorSpecificMedia([standard, black]) }).map(({ id }) => id), ["shared"]);
+  assert.equal(requiresColorSpecificMedia([standard, black, blue]), true);
+  assert.deepEqual(mediaForColor(rows, "Black", null, { exactOnly: true }), []);
+  assert.equal(selectedPurchaseVariant(sizesForColor([black, blue], "Blue"), blue.id)?.price, 120000);
 });

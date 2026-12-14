@@ -7,7 +7,7 @@ import { useRef, useState, type CSSProperties } from "react";
 import { AddToCart } from "@/components/checkout/add-to-cart";
 import { LiquidMaterial, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
 import { RestockNotificationForm } from "./restock-notification-form";
-import { carryChosenSize, colorKey, mediaForColor, selectedPurchaseVariant, sizesForColor, type DetailMedia, type DetailVariant } from "./product-detail-data";
+import { carryChosenSize, colorKey, mediaForColor, requiresColorSpecificMedia, selectedPurchaseVariant, sizesForColor, type DetailMedia, type DetailVariant } from "./product-detail-data";
 import { measurementFields, type ProductSizeChart } from "@/schemas/product-size-chart";
 import styles from "./product-detail.module.css";
 import { ProductSheet } from "./product-sheet";
@@ -63,7 +63,7 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart,
   const sizes = sizesForColor(product.variants, activeColor);
   const selected = selectedPurchaseVariant(sizes, variantId);
   const activePalette = colors.find(({ key }) => key === activeColor);
-  const exactOnly = colors.length > 1;
+  const exactOnly = requiresColorSpecificMedia(product.variants);
   const visibleMedia = colors.some((color) => color.key)
     ? mediaForColor(gallery, activeColor, fallback, { exactOnly })
     : gallery.length ? gallery : fallback ? [fallback] : [];

@@ -25,11 +25,13 @@ const recordSelect: Record<AdminSection, string> = {
   categories: `SELECT id, name, slug, CASE is_active WHEN 1 THEN 'Active' ELSE 'Hidden' END AS visibility, is_active FROM categories`,
   collections: `SELECT id, name, slug, status, description FROM collections WHERE deleted_at IS NULL`,
   drops: `SELECT id, name, status, opens_at, slug, description FROM drops WHERE deleted_at IS NULL`,
-  products: `SELECT id, name, slug, price, stock, CASE is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility, description, is_active FROM products`,
+  products: `SELECT id, name, slug, price, stock, CASE is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility, description, is_active
+      FROM products WHERE catalog_removed_at IS NULL`,
   inventory: `SELECT variant.id, product.name, product.slug, trim(COALESCE(variant.color_name, '') || ' ' || COALESCE(variant.size, '')) AS variant,
              variant.stock, CASE variant.is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility,
              variant.is_active, variant.product_id, variant.size, variant.color_name, variant.color_hex, variant.price
-      FROM product_variants variant JOIN products product ON product.id = variant.product_id`,
+      FROM product_variants variant JOIN products product ON product.id = variant.product_id
+      WHERE product.catalog_removed_at IS NULL`,
   customers: `SELECT id, name, email, email_verified_at FROM users WHERE EXISTS (SELECT 1 FROM orders WHERE orders.user_id = users.id)`,
   payments: `SELECT orders.id, orders.order_number, payment.method, payment.amount, payment.status
       FROM payments payment JOIN orders ON orders.id = payment.order_id`,

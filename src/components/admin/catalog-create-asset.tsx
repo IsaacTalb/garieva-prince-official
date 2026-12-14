@@ -5,8 +5,9 @@ import { useEffect, useId, useState } from "react";
 import { accept, getMediaType, limit, MAX_PRODUCT_UPLOAD_BATCH, type ProductUpload } from "./catalog-create-asset-queue";
 import styles from "./catalog-create-asset.module.css";
 
-export function CatalogCreateAssetField({ file, onChange }: {
+export function CatalogCreateAssetField({ file, onChange, attachDirectly = false }: {
   file: File | null;
+  attachDirectly?: boolean;
   onChange: (file: File | null) => void;
 }) {
   const helpId = useId();
@@ -38,7 +39,7 @@ export function CatalogCreateAssetField({ file, onChange }: {
       <label className={styles.label} htmlFor={inputId}>
         <Upload size={18} aria-hidden="true" /> Add a photo, video, or GIF <small>Optional</small>
       </label>
-      <p id={helpId}>Select a file now. It will upload as a private draft when the new record is saved.</p>
+      <p id={helpId}>{attachDirectly ? "The file will be uploaded and attached as the new drop cover." : "Select a file now. It will upload as a private draft when the new record is saved."}</p>
       <input
         id={inputId} type="file" accept={accept} aria-describedby={helpId}
         onChange={(event) => { select(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }}

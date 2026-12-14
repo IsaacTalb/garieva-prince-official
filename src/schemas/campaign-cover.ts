@@ -2,10 +2,16 @@ import { z } from "zod";
 
 export const campaignKindSchema = z.enum(["collections", "drops"]);
 export type CampaignKind = z.infer<typeof campaignKindSchema>;
+const dropCoverPath = /^\/media\/drop-covers\/([A-Za-z0-9_-]{1,100})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:webp|mp4|webm))$/;
+export function ownedDropCoverKey(path: string, dropId: string): string | null {
+  const match = dropCoverPath.exec(path);
+  return match?.[1] === dropId ? `campaign/drops/${dropId}/${match[2]}` : null;
+}
 export const campaignCoverSchema = z.strictObject({
   media_type: z.enum(["image", "video", "gif"]),
-  media_url: z.url({ protocol: /^https$/ }).max(2048).refine((raw) => {
-    if (!URL.canParse(raw)) return false;
+  media_url: z.string().max(2048).refine((raw) => {
+    if (dropCoverPath.test(raw)) return true;
+    if (!/^https:\/\//i.test(raw) || !URL.canParse(raw)) return false;
     const url = new URL(raw);
     return !url.username && !url.password && !url.search && !url.hash && !raw.includes("\\");
   }, "Use an unsigned, public HTTPS asset URL."),
@@ -25,4 +31,8 @@ export function isCampaignCoverOnPublicCdn(asset: string, base: string | undefin
     && actual.origin === expected.origin
     && actual.pathname.startsWith(prefix) && actual.pathname.length > prefix.length
     && !/%2f|%5c/i.test(actual.pathname);
+}
+
+export function isValidCampaignMedia(asset: string, kind: CampaignKind, id: string, base?: string) {
+  return (kind === "drops" && Boolean(ownedDropCoverKey(asset, id))) || isCampaignCoverOnPublicCdn(asset, base);
 }

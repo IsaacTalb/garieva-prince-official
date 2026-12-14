@@ -192,7 +192,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
           {colorOptions.map((color) => <option key={color}>{color}</option>)}
         </select>
       </label>}
-      {requiresColor && <p>Upload one colorway at a time. Unassigned media won’t appear in a multicolor product’s storefront gallery. Assign older media using the control on its card.</p>}
+      {requiresColor && <p>Choose a colorway once for the whole batch. The selection stays in place for the next batch. Unassigned media won’t appear in a multicolor product’s storefront gallery. Assign older media using the control on its card.</p>}
       <ProductUploadField entries={uploads} onChange={setUploads} disabled={busy || !rows} />
       {!productActive && <p>This product is hidden. Upload drafts now or make the product visible to publish.</p>}
       <label>

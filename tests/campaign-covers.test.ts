@@ -43,3 +43,31 @@ test("campaign drafts remain separate from public covers and enforce bounded aut
     db.close();
   }
 });
+
+test("same-origin drop covers are restricted to the assigned drop and exact asset path", async () => {
+  const { ownedDropCoverKey, isValidCampaignMedia } = await import("../src/schemas/campaign-cover");
+  const name = "11111111-1111-4111-a111-111111111111.webp";
+  const path = `/media/drop-covers/drop-1/${name}`;
+  assert.equal(ownedDropCoverKey(path, "drop-1"), `campaign/drops/drop-1/${name}`);
+  assert.equal(isValidCampaignMedia(path, "drops", "drop-1"), true);
+  assert.equal(isValidCampaignMedia(path, "drops", "drop-2"), false);
+  assert.equal(isValidCampaignMedia(path, "collections", "drop-1"), false);
+  for (const invalid of [path + "?sig=x", path + "#x", "/media/drop-covers/drop-1/../" + name, "/media/drop-covers/drop-1/%2f" + name, "//example.invalid" + path]) {
+    assert.equal(ownedDropCoverKey(invalid, "drop-1"), null);
+  }
+  const cover = campaignCoverSchema.parse({ media_type: "image", media_url: path, alt_text: null, focal_x: 11, focal_y: 88 });
+  assert.deepEqual([cover.focal_x, cover.focal_y], [11, 88]);
+});
+
+test("drop create and current cover editor call automatic attachment with distinct private fallback", async () => {
+  const { readFileSync } = await import("node:fs");
+  const create = readFileSync("src/components/admin/catalog-editor.tsx", "utf8");
+  const queue = readFileSync("src/components/admin/catalog-create-asset-queue.ts", "utf8");
+  const editor = readFileSync("src/components/admin/campaign-cover-editor.tsx", "utf8");
+  const route = readFileSync("src/app/api/admin/campaign-cover/draft/route.ts", "utf8");
+  assert.match(create, /publish: table === "drops"/);
+  assert.match(queue, /table === "drops" && publish \? \{ attach: "1" \}/);
+  assert.match(editor, /attach=1&x=\$\{cover.focal_x\}&y=\$\{cover.focal_y\}/);
+  assert.match(route, /putPublicProductFile\(key, publicBytes, mime\)[\s\S]*saveCampaignCover\("drops"/);
+  assert.match(route, /Private draft saved, but the drop cover was not attached[\s\S]*cover: null/);
+});

@@ -134,7 +134,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
           }
           if (assetFile) {
             try {
-              await stageCreatedCatalogAsset({ action, table, id: createdId, file: assetFile });
+              await stageCreatedCatalogAsset({ action, table, id: createdId, file: assetFile, publish: table === "drops" });
             } catch (error) {
               const reason = error instanceof Error ? error.message : "The upload failed.";
               notifyAdminError(`The record was created. ${reason} Retry the upload from the record’s edit screen.`);
@@ -207,7 +207,10 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
             <ProductUploadField entries={productUploads} onChange={setProductUploads} disabled={busy} />
             {visible && !createdProductId && <label><input type="checkbox" checked={publishPhotos} disabled={busy}
               onChange={(event) => setPublishPhotos(event.currentTarget.checked)} /> Show uploaded media on the storefront</label>}
-          </> : <CatalogCreateAssetField file={assetFile} onChange={setAssetFile} />}
+          </> : <>
+            {table === "drops" && <p>Choose a cover to upload and attach automatically. It uses the public media library, but appears in the shop only when the drop is published. You can adjust its crop after creating the drop.</p>}
+            <CatalogCreateAssetField file={assetFile} onChange={setAssetFile} attachDirectly={table === "drops"} />
+          </>}
         </fieldset>}
         <div className={styles.footer}>
           {createdProductId && <a className="outline-button" href={`/admin/products/${encodeURIComponent(createdProductId)}`}>Open product gallery</a>}

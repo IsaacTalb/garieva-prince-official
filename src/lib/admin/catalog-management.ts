@@ -54,14 +54,14 @@ export async function saveCatalogOperation(
       statement = input.remove ? {
         query: `DELETE FROM ${table} WHERE ${column} = ? AND product_id = ?`, params: [recordId, input.productId],
       } : {
-        query: `INSERT INTO ${table} (${column},product_id) SELECT campaign.id,product.id FROM ${input.table} campaign CROSS JOIN products product WHERE campaign.id=? AND campaign.deleted_at IS NULL AND product.id=? ON CONFLICT DO NOTHING`,
+        query: `INSERT INTO ${table} (${column},product_id) SELECT campaign.id,product.id FROM ${input.table} campaign CROSS JOIN products product WHERE campaign.id=? AND campaign.deleted_at IS NULL AND product.id=? AND product.catalog_removed_at IS NULL ON CONFLICT DO NOTHING`,
         params: [recordId, input.productId],
       };
       break;
     }
     case "product":
       statement = input.id ? {
-        query: "UPDATE products SET name=?, description=?, price=?, is_active=?, updated_at=datetime('now') WHERE id=?",
+        query: "UPDATE products SET name=?, description=?, price=?, is_active=?, updated_at=datetime('now') WHERE id=? AND catalog_removed_at IS NULL",
         params: [input.name, input.description, input.price, Number(input.active), recordId],
       } : {
         query: `${allocateCatalogHandleSql("products")} INSERT INTO products (id,name,slug,description,price,is_active) SELECT ?,?,handle,?,?,? FROM available_handle`,
@@ -78,12 +78,13 @@ export async function saveCatalogOperation(
       const conflicting = `SELECT 1 FROM product_variants WHERE product_id=? AND ${sameCombination}`;
       statement = input.id ? {
         query: `UPDATE product_variants SET size=?, color_name=?, color_hex=COALESCE(?, ${inherit}), price=?, is_active=?
-          WHERE id=? AND product_id=? AND ((${sameCombination}) OR NOT EXISTS (${conflicting} AND id<>?))`,
+          WHERE id=? AND product_id=? AND ((${sameCombination}) OR NOT EXISTS (${conflicting} AND id<>?))
+          AND EXISTS (SELECT 1 FROM products WHERE id=product_variants.product_id AND catalog_removed_at IS NULL)`,
         params: [input.size, input.color, input.colorHex ?? null, input.productId, input.color, input.price, Number(input.active), recordId, input.productId,
           input.size, input.color, input.productId, input.size, input.color, recordId],
       } : {
         query: `INSERT INTO product_variants (id,product_id,size,color_name,color_hex,price,is_active,stock)
-          SELECT ?,id,?,?,COALESCE(?, ${inherit}),?,?,? FROM products WHERE id=? AND NOT EXISTS (${conflicting})`,
+          SELECT ?,id,?,?,COALESCE(?, ${inherit}),?,?,? FROM products WHERE id=? AND catalog_removed_at IS NULL AND NOT EXISTS (${conflicting})`,
         params: [recordId, input.size, input.color, input.colorHex ?? null, input.productId, input.color, input.price, Number(input.active),
           input.initialStock ?? 0, input.productId, input.productId, input.size, input.color],
       };
@@ -98,6 +99,7 @@ export async function saveCatalogOperation(
     case "delete_variant":
       statement = {
         query: `DELETE FROM product_variants WHERE id=? AND stock=0
+          AND EXISTS (SELECT 1 FROM products WHERE id=product_variants.product_id AND catalog_removed_at IS NULL)
           AND NOT EXISTS (SELECT 1 FROM order_items WHERE variant_id=product_variants.id)
           AND NOT EXISTS (SELECT 1 FROM product_items WHERE variant_id=product_variants.id)
           AND NOT EXISTS (SELECT 1 FROM restock_subscriptions WHERE variant_id=product_variants.id)

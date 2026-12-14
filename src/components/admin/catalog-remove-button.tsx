@@ -7,7 +7,7 @@ import { notifyAdminError, reportAdminResult } from "./report-admin-result";
 
 const names = { products: "product", categories: "category", drops: "drop", collections: "collection" } as const;
 const detail = {
-  products: "Only hidden products with no stock, media, variants, orders, or related records can be deleted. Keep referenced products hidden to preserve their history.",
+  products: "This removes the product from the shop, Products and Inventory. The product and all of its color and size variants must have zero stock. Photos, order history and digital ownership records are kept.",
   categories: "Only hidden and empty categories can be deleted. Move any products and subcategories first.",
   collections: "This removes the collection from the catalog and preserves its records. Linked drops must be moved or archived first.",
   drops: "This removes the drop from the catalog without deleting its products, media or history.",

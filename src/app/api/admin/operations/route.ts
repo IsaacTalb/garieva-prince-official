@@ -47,16 +47,18 @@ export async function POST(request: Request) {
     } else {
       // The table comes exclusively from the validated action, never from client-supplied SQL.
       const table = input.action === "product_stock" ? "products" : "product_variants";
+      const editable = table === "products" ? "catalog_removed_at IS NULL" :
+        "EXISTS (SELECT 1 FROM products WHERE id=product_variants.product_id AND catalog_removed_at IS NULL)";
       const [updated] = await db.batch([
         {
           query: `
             INSERT INTO audit_logs (id, actor_user_id, entity_type, entity_id, action, before_json, after_json)
             SELECT ?, ?, ?, id, 'stock_updated', json_object('stock', stock), json_object('stock', ?)
-            FROM ${table} WHERE id = ?
+            FROM ${table} WHERE id = ? AND ${editable}
           `,
           params: [crypto.randomUUID(), admin.id, input.action, input.stock, input.id],
         },
-        { query: `UPDATE ${table} SET stock = ? WHERE id = ?`, params: [input.stock, input.id] },
+        { query: `UPDATE ${table} SET stock = ? WHERE id = ? AND ${editable}`, params: [input.stock, input.id] },
       ]);
       if (!updated) return adminError("That stock record was not found.", 404);
     }

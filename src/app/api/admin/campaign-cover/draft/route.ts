@@ -1,3 +1,4 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { z } from "zod";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
@@ -5,8 +6,11 @@ import { isCrossOriginWrite } from "@/lib/auth/request-origin";
 import { isAssetMime, limitedBytes, maxProductAssetBytes, MediaError, productIdSchema, validateAsset } from "@/lib/admin/product-gallery-validation";
 import { createAdminActivityLog } from "@/lib/db/d1/activity_log";
 import { getDatabase } from "@/lib/db/d1/client";
-import { getR2, getR2Configuration } from "@/lib/r2/client";
-import { campaignKindSchema } from "@/schemas/campaign-cover";
+import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
+import { normalizeProductImage, type ProductImageTransforms } from "@/lib/admin/product-image-transform";
+import { putPublicProductFile } from "@/lib/r2/product-media-bucket";
+import { saveCampaignCover } from "@/lib/db/d1/campaign-covers";
+import { campaignCoverSchema, campaignKindSchema } from "@/schemas/campaign-cover";
 
 const noStore = { "Cache-Control": "private, no-store" };
 function json(success: boolean, message: string, data: unknown, status = 200) {
@@ -47,13 +51,38 @@ function draftEntry(url: URL, id: string, mime: string) {
   const search = new URLSearchParams({ kind: url.searchParams.get("kind") ?? "", id: url.searchParams.get("id") ?? "", asset: id });
   return { id, url: `/api/admin/campaign-cover/draft?${search}`, media_type: mime.startsWith("video/") ? "video" : mime === "image/gif" ? "gif" : "image" };
 }
+const focalSchema = z.strictObject({ x: z.coerce.number().int().min(0).max(100), y: z.coerce.number().int().min(0).max(100) });
+
+async function attachDropCover(id: string, asset: string, bytes: Uint8Array, file: NonNullable<ReturnType<typeof validateAsset>>, focal: { x: number; y: number }) {
+  const key = `campaign/drops/${id}/${asset}.${file.media === "video" ? file.extension : "webp"}`;
+  const url = `/media/drop-covers/${id}/${key.split("/").at(-1)}`;
+  const draft = campaignCoverSchema.safeParse({ media_type: file.media, media_url: url, alt_text: null, focal_x: focal.x, focal_y: focal.y });
+  if (!draft.success) throw new MediaError("Could not register this drop cover.", 400);
+  let publicBytes = bytes;
+  let mime: string = file.mime;
+  if (file.media !== "video") {
+    let binding: ProductImageTransforms | undefined;
+    try { binding = (getCloudflareContext().env as { IMAGES?: ProductImageTransforms }).IMAGES; } catch { /* Worker-only processing. */ }
+    if (!binding) throw new MediaError("Photo processing is unavailable.", 503);
+    try { publicBytes = await normalizeProductImage(binding, new Blob([new Uint8Array(bytes)]).stream(), file.media === "gif"); }
+    catch { throw new MediaError("Photo processing rejected this file.", 422); }
+    mime = "image/webp";
+  }
+  await putPublicProductFile(key, publicBytes, mime);
+  if (!await saveCampaignCover("drops", id, draft.data)) throw new MediaError("This drop is not available.", 409);
+  return draft.data;
+}
+
 export async function POST(request: Request) {
   try {
     const { db, actor, kind, id, collection, drop, url } = await authorize(request);
+    const direct = kind === "drops" && url.searchParams.get("attach") === "1";
+    const focal = focalSchema.safeParse({ x: url.searchParams.get("x") ?? "50", y: url.searchParams.get("y") ?? "50" });
+    if (!focal.success) throw new MediaError("Use focal values from 0 to 100.", 400);
     const bytes = await limitedBytes(request, maxProductAssetBytes);
     const file = validateAsset(bytes, request.headers.get("content-type"));
     if (!file) throw new MediaError("Choose a valid JPG, PNG, WebP, GIF, MP4 or WebM.", 400);
-    const storage = getR2Configuration();
+    const privateBucket = getPrivateR2BucketName();
     const r2 = getR2();
     const asset = crypto.randomUUID();
     const key = `cms-campaign-private/${kind}/${id}/${asset}.${file.extension}`;
@@ -68,13 +97,24 @@ export async function POST(request: Request) {
     `;
     if (!reservation) throw new MediaError("Draft limit reached. Remove a draft or try again in a minute.", 429);
     try {
-      await r2.send(new PutObjectCommand({ Bucket: storage.R2_PRIVATE_BUCKET_NAME, Key: key, ContentType: file.mime, Body: bytes, CacheControl: "private, no-store" }));
+      await r2.send(new PutObjectCommand({ Bucket: privateBucket, Key: key, ContentType: file.mime, Body: bytes, CacheControl: "private, no-store" }));
       const [ready] = await db`UPDATE campaign_cover_drafts SET state='ready' WHERE id=${asset} AND state='reserved' RETURNING id`;
       if (!ready) throw new Error("Reservation no longer available.");
     } catch {
-      await r2.send(new DeleteObjectCommand({ Bucket: storage.R2_PRIVATE_BUCKET_NAME, Key: key })).catch(() => undefined);
+      await r2.send(new DeleteObjectCommand({ Bucket: privateBucket, Key: key })).catch(() => undefined);
       await db`UPDATE campaign_cover_drafts SET state='failed' WHERE id=${asset} AND state='reserved'`;
       throw new MediaError("Private upload failed. The published cover was not changed.", 503);
+    }
+    const draft = draftEntry(url, asset, file.mime);
+    if (direct) {
+      let cover;
+      try { cover = await attachDropCover(id, asset, bytes, file, focal.data); }
+      catch (error) {
+        const detail = error instanceof MediaError ? error.message : "Could not write or attach public media.";
+        return json(true, await logDraft(actor.id, asset, "created", `Private draft saved, but the drop cover was not attached. ${detail}`), { ...draft, cover: null }, 201);
+      }
+      const message = await logDraft(actor.id, asset, "created", "Drop cover attached. It is visible when the drop is published.");
+      return json(true, message, { ...draft, cover }, 201);
     }
     return json(true, await logDraft(actor.id, asset, "created", "Private draft uploaded. The published cover was not changed."), draftEntry(url, asset, file.mime), 201);
   } catch (error) { return fail(error); }
@@ -93,7 +133,7 @@ export async function GET(request: Request) {
     const requested = request.headers.get("range");
     const range = requested && /^bytes=(?:\d{1,10}-\d{0,10}|-\d{1,10})$/.test(requested) ? requested : undefined;
     const object = await getR2().send(new GetObjectCommand({
-      Bucket: getR2Configuration().R2_PRIVATE_BUCKET_NAME, Key: row.object_key, Range: range,
+      Bucket: getPrivateR2BucketName(), Key: row.object_key, Range: range,
     })).catch((error: unknown) => { throw new MediaError("Draft preview unavailable.", error instanceof Error && error.name === "InvalidRange" ? 416 : 404); });
     if (!object.Body) throw new MediaError("Draft not found.", 404);
     const headers = new Headers({ ...noStore, "Content-Type": row.content_type, "X-Content-Type-Options": "nosniff",
@@ -111,7 +151,7 @@ export async function DELETE(request: Request) {
     if (!asset || !z.uuid().safeParse(asset).success) throw new MediaError("Invalid draft.", 400);
     const [row] = await db`SELECT object_key FROM campaign_cover_drafts WHERE id=${asset} AND (collection_id=${collection} OR drop_id=${drop}) AND state='ready'`;
     if (!row || !String(row.object_key).startsWith(`cms-campaign-private/${kind}/${id}/${asset}.`)) throw new MediaError("Draft not found.", 404);
-    await getR2().send(new DeleteObjectCommand({ Bucket: getR2Configuration().R2_PRIVATE_BUCKET_NAME, Key: row.object_key }));
+    await getR2().send(new DeleteObjectCommand({ Bucket: getPrivateR2BucketName(), Key: row.object_key }));
     await db`DELETE FROM campaign_cover_drafts WHERE id=${asset} AND (collection_id=${collection} OR drop_id=${drop})`;
     return json(true, await logDraft(actor.id, asset, "deleted", "Private draft removed."), null);
   } catch (error) { return fail(error); }

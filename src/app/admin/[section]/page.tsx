@@ -43,7 +43,7 @@ export default async function AdminSectionPage({ params, searchParams }: { param
   }));
   const campaign = key === "collections" || key === "drops" ? key : undefined;
   const options = campaign || key === "inventory"
-    ? (await db`SELECT id, name FROM products ORDER BY name LIMIT 200`).map((row) => ({ id: String(row.id), name: String(row.name) }))
+    ? (await db`SELECT id, name FROM products WHERE catalog_removed_at IS NULL ORDER BY name LIMIT 200`).map((row) => ({ id: String(row.id), name: String(row.name) }))
     : [];
   const canGrant = key === "admins" && Boolean(
     (await db`SELECT 1 FROM admins WHERE user_id = ${admin.id} AND role = 'super_admin'`)[0]

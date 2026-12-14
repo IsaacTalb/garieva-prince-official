@@ -33,10 +33,12 @@ export async function getAdminDashboardMetrics(
       )
   `;
   const available = new Set(availableRows.map((row) => String(row.name)));
-  const variantColumns = available.has("product_variants")
-    ? await db`PRAGMA table_info(product_variants)`
-    : [];
+  const [variantColumns, productColumns] = await Promise.all([
+    available.has("product_variants") ? db`PRAGMA table_info(product_variants)` : [],
+    available.has("products") ? db`PRAGMA table_info(products)` : [],
+  ]);
   const inventoryReady = variantColumns.some((column) => column.name === "is_active");
+  const supportsRemoval = productColumns.some((column) => column.name === "catalog_removed_at");
 
   const [
     productRows,
@@ -47,14 +49,17 @@ export async function getAdminDashboardMetrics(
     customerRows,
   ] = await Promise.all([
     available.has("products")
-      ? db`SELECT COUNT(*) AS total,
+      ? (supportsRemoval ? db`SELECT COUNT(*) AS total,
           SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS visible
-        FROM products`
+        FROM products WHERE catalog_removed_at IS NULL`
+        : db`SELECT COUNT(*) AS total, SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS visible FROM products`)
       : Promise.resolve([]),
     inventoryReady
-      ? db`SELECT COUNT(*) AS total,
-          SUM(CASE WHEN is_active = 1 AND stock <= 2 THEN 1 ELSE 0 END) AS low_stock
-        FROM product_variants`
+      ? (supportsRemoval ? db`SELECT COUNT(*) AS total,
+          SUM(CASE WHEN variant.is_active = 1 AND variant.stock <= 2 THEN 1 ELSE 0 END) AS low_stock
+        FROM product_variants variant JOIN products product ON product.id=variant.product_id
+        WHERE product.catalog_removed_at IS NULL`
+        : db`SELECT COUNT(*) AS total, SUM(CASE WHEN is_active = 1 AND stock <= 2 THEN 1 ELSE 0 END) AS low_stock FROM product_variants`)
       : Promise.resolve([]),
     available.has("collections")
       ? db`SELECT COUNT(*) AS total,

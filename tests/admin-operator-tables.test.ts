@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setCatalogVisibility } from "../src/lib/admin/catalog-visibility";
 import { getAdminOrderPage } from "../src/lib/admin/order-table";
+import { getAdminRecordPage } from "../src/lib/admin/operations";
 import { createRequire } from "node:module";
 import { readFile, readdir } from "node:fs/promises";
 
@@ -94,21 +95,43 @@ test("bulk catalog visibility is non-destructive and logs only changed records",
   assert.deepEqual(audit, [{ action: "visibility_updated" }]);
 });
 
-test("catalog removal retains products with dependencies and archives campaigns", async (context) => {
+test("catalog removal keeps product history and archives products only once stock reaches zero", async (context) => {
   const { removeCatalogRecord } = await import("../src/lib/admin/catalog-remove");
   const { db, sqlite } = await fixture();
   context.after(() => sqlite.close());
   await db`INSERT INTO users (id,email) VALUES ('remover','remover@example.test')`;
-  await db`INSERT INTO products (id,name,slug,price,is_active) VALUES
-    ('unused','Unused','unused',1,0),('used','Used','used',2,0)`;
-  await db`INSERT INTO product_variants(id,product_id) VALUES ('ref','used')`;
+  await db`INSERT INTO products (id,name,slug,price,is_active,stock) VALUES
+    ('unused','Unused','unused',1,0,0),('used','Used','used',2,1,0),('in-stock','Stocked','stocked',3,0,1)`;
+  await db`INSERT INTO product_variants(id,product_id,stock,is_active) VALUES ('ref','used',2,0)`;
+  await db`INSERT INTO product_images(id,product_id,media_type,url) VALUES ('photo','used','image','https://example.test/catalog.jpg')`;
+  await db`INSERT INTO product_items(id,product_id,variant_id,public_id,serial_number) VALUES ('item','used','ref','public-used','serial-used')`;
+  await db`INSERT INTO orders(id,order_number,customer_name,customer_email,customer_phone,total_amount) VALUES
+    ('archive-order','ARCHIVE-TEST','Test buyer','buyer@example.test','',2)`;
+  await db`INSERT INTO order_items(id,order_id,product_id,variant_id,quantity,unit_price) VALUES ('archive-line','archive-order','used','ref',1,2)`;
+  await db`INSERT INTO checkout_orders(order_id,delivery_address,delivery_option,delivery_fee,payment_reference,payment_note,balance_due) VALUES
+    ('archive-order','Test','Test',0,'archive-pay','Test',0)`;
+  await db`INSERT INTO drops(id, name, slug, status) VALUES ('drop-test','Drop','drop-test','scheduled')`;
+  await db`INSERT INTO drop_products(drop_id,product_id) VALUES ('drop-test','used')`;
+  assert.equal(await removeCatalogRecord(db, "remover", {resource:"products", id:"in-stock"}), null);
   assert.equal(await removeCatalogRecord(db, "remover", {resource:"products", id:"used"}), null);
-  assert.deepEqual(await removeCatalogRecord(db, "remover", {resource:"products", id:"unused"}), {entity:"product", archived:false});
+  await db`UPDATE product_variants SET stock=0 WHERE id='ref'`;
+  assert.equal(await removeCatalogRecord(db, "remover", {resource:"products", id:"used"}), null);
+  await db`UPDATE orders SET status='delivered' WHERE id='archive-order'`;
+  assert.deepEqual(await removeCatalogRecord(db, "remover", {resource:"products", id:"used"}), {entity:"product", archived:true});
+  assert.equal(await removeCatalogRecord(db, "remover", {resource:"products", id:"used"}), null);
+  assert.deepEqual(await removeCatalogRecord(db, "remover", {resource:"products", id:"unused"}), {entity:"product", archived:true});
+  assert.deepEqual(await db`SELECT is_active, catalog_removed_at IS NOT NULL AS removed FROM products WHERE id='used'`, [{is_active:0, removed:1}]);
+  assert.deepEqual(await db`SELECT product_id, variant_id FROM order_items WHERE id='archive-line'`, [{product_id:"used",variant_id:"ref"}]);
+  assert.deepEqual(await db`SELECT product_images.id AS photo_id, product_items.id AS item_id, drop_products.drop_id FROM product_variants
+    JOIN product_images USING(product_id) JOIN product_items USING(product_id) JOIN drop_products USING(product_id) WHERE product_variants.id='ref'`,
+    [{photo_id:"photo", item_id:"item", drop_id:"drop-test"}]);
+  assert.equal((await getAdminRecordPage(db, "products", {q:"used"})).total, 0);
+  assert.equal((await getAdminRecordPage(db, "inventory", {})).total, 0);
+  assert.equal(await setCatalogVisibility(db, "remover", {resource:"products",ids:["used"],active:true}), 0);
   await db`INSERT INTO categories(id, name, slug, is_active) VALUES ('category-test','Test','category-test',0)`;
   assert.deepEqual(await removeCatalogRecord(db, "remover", {resource:"categories",id:"category-test"}), {entity:"category", archived:false});
-  await db`INSERT INTO drops(id, name, slug, status) VALUES ('drop-test','Drop','drop-test','scheduled')`;
   assert.deepEqual(await removeCatalogRecord(db, "remover", {resource:"drops",id:"drop-test"}), {entity:"drop", archived:true});
   assert.deepEqual(await db`SELECT status FROM drops WHERE id='drop-test' AND deleted_at IS NOT NULL`, [{status:"archived"}]);
   const [log] = await db`SELECT count(*) AS count FROM admin_activity_log WHERE admin_user_id='remover'`;
-  assert.equal(log?.count, 3);
+  assert.equal(log?.count, 4);
 });
