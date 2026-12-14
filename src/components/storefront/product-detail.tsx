@@ -1,14 +1,16 @@
 "use client";
 
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, Play, ShoppingBag } from "lucide-react";
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import Link from "next/link";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Play, Plus, ShoppingBag } from "lucide-react";
+import { useRef, useState, type CSSProperties } from "react";
 import { AddToCart } from "@/components/checkout/add-to-cart";
-import { LiquidMaterial, LiquidSecondaryAction, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
+import { LiquidMaterial, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
 import { RestockNotificationForm } from "./restock-notification-form";
-import { colorKey, mediaForColor, sizeForColor, sizesForColor, type DetailMedia, type DetailVariant } from "./product-detail-data";
+import { carryChosenSize, colorKey, mediaForColor, selectedPurchaseVariant, sizesForColor, type DetailMedia, type DetailVariant } from "./product-detail-data";
 import { measurementFields, type ProductSizeChart } from "@/schemas/product-size-chart";
 import styles from "./product-detail.module.css";
+import { ProductSheet } from "./product-sheet";
 import { useProductGallerySwipe } from "./product-gallery-swipe";
 
 type Product = {
@@ -36,44 +38,34 @@ function colorPalette(variants: DetailVariant[]): Palette[] {
   return [...groups.values()];
 }
 
-export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart }: {
+export type RelatedPiece = { id: string; slug: string; name: string; image_url: string | null; image_alt: string | null };
+type OpenPanel = "color" | "size" | "info" | "fit";
+const titles = { color: "Choose a color", size: "Choose a size", info: "Product information", fit: "Size guide" } as const;
+const priceText = (value: number) => `${value.toLocaleString("en-US")} MMK`;
+
+export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart, related = [] }: {
   product: Product;
   gallery: DetailMedia[];
   fallback: DetailMedia | null;
   signedIn: boolean;
   sizeChart: ProductSizeChart | null;
+  related?: RelatedPiece[];
 }) {
   const first = product.variants.find((variant) => variant.stock > 0) ?? product.variants[0];
   const [activeColor, setActiveColor] = useState(colorKey(first?.colorName ?? null));
-  const [hoverColor, setHoverColor] = useState<string | null>(null);
-  const [variantId, setVariantId] = useState(first?.id ?? "");
+  const [variantId, setVariantId] = useState("");
   const [selectedMedia, setSelectedMedia] = useState<string | null>(null);
   const [playedMedia, setPlayedMedia] = useState<string | null>(null);
-  const [barHeight, setBarHeight] = useState(0);
-  const [sizeOpen, setSizeOpen] = useState(false);
-  const sizeDialog = useRef<HTMLDialogElement>(null);
+  const [panel, setPanel] = useState<OpenPanel | null>(null);
   const swipeLayer = useRef<HTMLDivElement>(null);
-  const purchaseBar = useRef<HTMLDivElement>(null);
-  const dialogTitle = useId();
-
-  useEffect(() => {
-    const bar = purchaseBar.current;
-    if (!bar) return;
-    const observer = new ResizeObserver(() => setBarHeight(Math.ceil(bar.getBoundingClientRect().height)));
-    observer.observe(bar);
-    return () => observer.disconnect();
-  }, []);
 
   const colors = colorPalette(product.variants);
   const sizes = sizesForColor(product.variants, activeColor);
-  const selected = sizes.find((variant) => variant.id === variantId) ?? sizes[0];
-  const displayColor = hoverColor ?? activeColor;
-  const previewing = displayColor !== activeColor;
-  const previewLabel = colors.find(({ key }) => key === displayColor)?.label;
+  const selected = selectedPurchaseVariant(sizes, variantId);
   const activePalette = colors.find(({ key }) => key === activeColor);
   const exactOnly = colors.length > 1;
   const visibleMedia = colors.some((color) => color.key)
-    ? mediaForColor(gallery, displayColor, fallback, { exactOnly })
+    ? mediaForColor(gallery, activeColor, fallback, { exactOnly })
     : gallery.length ? gallery : fallback ? [fallback] : [];
   const media = visibleMedia.find((asset) => asset.id === selectedMedia) ?? visibleMedia[0];
   const activeMediaIndex = media ? visibleMedia.indexOf(media) : -1;
@@ -88,21 +80,30 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   const swipe = useProductGallerySwipe({ enabled: canSwipe, onStep: stepMedia, layer: swipeLayer });
   const price = selected?.price ?? product.price;
   const available = product.variants.length ? Boolean(selected && selected.stock > 0) : product.stock > 0;
-  const tint = colors.find(({ key }) => key === displayColor)?.hex || "#eeeeec";
+  const tint = activePalette?.hex || "#c7c5c1";
+  const needsSize = sizes.length > 0 && !selected;
+  const hasSizeControl = sizes.length > 1 || sizes.some((variant) => Boolean(variant.size));
   const chartFields = measurementFields.filter((field) => sizeChart?.rows.some((row) => row[field] !== null));
   const publishedSizes = [...new Set(sizes.flatMap(({ size }) => size ? [size] : []))];
 
   function chooseColor(key: string) {
-    const preferred = sizeForColor(product.variants, key, selected);
-    setActiveColor(key);
-    setHoverColor(null);
-    setVariantId(preferred?.id ?? "");
-    setSelectedMedia(null);
-    setPlayedMedia(null);
+    if (key !== activeColor) {
+      const sameSize = carryChosenSize(product.variants, key, selected);
+      setActiveColor(key);
+      setVariantId(sameSize?.id ?? "");
+      setSelectedMedia(null);
+      setPlayedMedia(null);
+    }
+    setPanel(null);
+  }
+
+  function selectMedia(asset: DetailMedia) {
+    setSelectedMedia(asset.id);
+    setPlayedMedia(asset.media_type === "image" ? null : asset.id);
   }
 
   return (
-    <article className={styles.detail} style={{ "--pdp-color": tint, "--pdp-bar-height": barHeight ? `${barHeight}px` : undefined } as CSSProperties}>
+    <article className={styles.detail} style={{ "--pdp-color": tint } as CSSProperties}>
       <section className={styles.gallery} aria-label="Product media">
         <div className={styles.stage} data-swipe-enabled={canSwipe ? "true" : undefined}
           onPointerDown={swipe.onPointerDown} onPointerMove={swipe.onPointerMove} onPointerUp={swipe.onPointerUp}
@@ -111,7 +112,7 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
           <div className={styles.swipeLayer} ref={swipeLayer}>
           {!media ? (
             <div className={styles.placeholder}><ShoppingBag aria-hidden="true" size={48} strokeWidth={1} />
-              <p role="status">{previewLabel && displayColor ? `No published photos for ${previewLabel} yet.` : "No published photos for this product yet."}</p></div>
+              <p role="status">{activePalette && activeColor ? `No published photos for ${activePalette.label} yet.` : "No published photos for this product yet."}</p></div>
           ) : media.media_type === "video" ? (
             <video key={`${media.id}:${media.id === playedMedia}`} className={styles.stageAsset} src={media.url}
               poster={media.thumbnail_url ?? undefined} controls muted playsInline
@@ -147,103 +148,121 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
           )}
         </div>
         {visibleMedia.length > 1 && <p className="sr-only" role="status">View {activeMediaIndex + 1} of {visibleMedia.length}</p>}
-        {visibleMedia.length > 0 && (
+        {visibleMedia.length > 1 && (
           <div className={styles.rail} role="group" aria-label="Choose a product view">
-            {visibleMedia.map((asset, index) => {
-              const thumbnail = asset.media_type === "image" ? asset.thumbnail_url ?? asset.url : asset.thumbnail_url;
-              return (
-                <button key={asset.id} type="button" className={styles.thumbnail} aria-pressed={media?.id === asset.id}
-                  aria-label={`View ${asset.media_type === "gif" ? "animation" : asset.media_type} ${index + 1}${asset.alt_text ? `: ${asset.alt_text}` : ""}`}
-                  onClick={() => { setSelectedMedia(asset.id); setPlayedMedia(asset.media_type === "image" ? null : asset.id); }}>
-                  {thumbnail && !/\.gif$/i.test(thumbnail) && <Image fill unoptimized className={styles.thumbnailImage}
-                    sizes="80px" alt="" src={thumbnail} />}
-                  {asset.media_type !== "image" && <span className={styles.thumbnailMotion}><Play aria-hidden="true" size={14} /></span>}
-                </button>
-              );
-            })}
+            {visibleMedia.map((asset, index) => (
+              <button key={asset.id} type="button" className={styles.pager} aria-pressed={media?.id === asset.id}
+                aria-label={`View ${index + 1} of ${visibleMedia.length}${asset.media_type === "image" ? "" : `, ${asset.media_type === "gif" ? "animation" : "video"}`}${asset.alt_text ? `: ${asset.alt_text}` : ""}`}
+                onClick={() => selectMedia(asset)}>
+                <span aria-hidden="true">{asset.media_type !== "image" && <Play size={7} fill="currentColor" />}</span>
+              </button>
+            ))}
           </div>
         )}
       </section>
 
       <div className={styles.info}>
-        <p className="eyebrow">Garieva Prince</p>
-        {colors.length > 0 && <fieldset className={styles.colors}>
-          <legend>Colorway</legend>
-          {colors.map((color) => (
-            <button type="button" key={color.key} aria-pressed={color.key === activeColor}
-              aria-label={color.inStock ? color.label : `Preview ${color.label}, sold out`}
-              onMouseEnter={() => setHoverColor(color.key)} onMouseLeave={() => setHoverColor(null)}
-              onClick={() => chooseColor(color.key)}>
-              {color.hex && <span aria-hidden="true" className={styles.swatch} style={{ backgroundColor: color.hex }} />}
-              {color.label}{!color.inStock && <span className={styles.soldOut}>Sold out</span>}
-            </button>
-          ))}
-        </fieldset>}
-        {previewing && <p className={styles.preview} role="status">Previewing {previewLabel}. {colors.find(({ key }) => key === displayColor)?.inStock ? "Select it to shop this color." : "This color is sold out."}</p>}
-        <h1 className={glassDisplayClass}>{product.name}</h1>
-        <div className={`${styles.purchase} ${glassHostClass}`} ref={purchaseBar} data-gp-glass="purchase" data-product-purchase-bar>
-          <LiquidMaterial radius={18} viewport="mobile" />
-          <div className={styles.purchaseOptions}>
-            <strong aria-label="Price">{price.toLocaleString("en-US")} MMK</strong>
-            {sizes.length > 0 && (
-              <label className={styles.size}>{activePalette?.key ? `Size · ${activePalette.label}` : "Size"}
-                <select value={selected?.id ?? ""} onChange={(event) => setVariantId(event.currentTarget.value)}>
-                  {sizes.map((variant) => <option key={variant.id} value={variant.id}>
-                    {variant.size || "Standard"} · {variant.stock <= 0 ? "Sold out" : `${variant.stock.toLocaleString("en-US")} in stock`}
-                  </option>)}
-                </select>
-              </label>
-            )}
+        <section className={`${styles.purchase} ${glassHostClass}`} aria-label="Product options"
+          data-gp-glass="light" data-product-purchase-bar data-sheet-open={panel !== null || undefined}>
+          <LiquidMaterial radius={26} show={!panel} />
+          <div className={styles.purchaseHeading}>
+            <div><p className={styles.kicker}>Garieva Prince</p><h1 className={glassDisplayClass}>{product.name}</h1></div>
+            <strong className={styles.price} aria-label="Price">{priceText(price)}</strong>
           </div>
-          {available ?
-            <AddToCart key={selected?.id ?? "standard"} id={product.id} name={product.name} stock={product.stock}
-              price={product.price} variants={selected ? [selected] : []} compact /> :
-            <RestockNotificationForm key={selected?.id ?? "standard"} productId={product.id}
-              productStock={product.stock} variants={selected ? [selected] : []} signedIn={signedIn} compact />
-          }
-        </div>
-        {colors.some((color) => color.key === activeColor && !color.inStock) &&
-          <p className={styles.preview}>This colorway is sold out. You can preview it or request a restock notification.</p>}
-        <section className={styles.accordion} aria-label="Product information">
-          <details open>
-            <summary>Details</summary>
-            <p>{product.description || "Product details are not listed yet."}</p>
-          </details>
-          <details>
-            <summary>Size &amp; Fit</summary>
-            <p>{sizeChart?.rows.length ? "Use the garment measurements to compare sizes." : "Fit notes are not listed for this piece."}</p>
-            <LiquidSecondaryAction>
-              <button type="button" onClick={() => { sizeDialog.current?.showModal(); setSizeOpen(true); }}>Size guide</button>
-            </LiquidSecondaryAction>
-          </details>
-          <details>
-            <summary>Material &amp; Care</summary>
-            <p>Fabric details are not listed for this piece. Follow the instructions on its care label.</p>
-          </details>
-          <details>
-            <summary>Shipping &amp; Returns</summary>
-            <p>Doorstep delivery. Delivery fees are payable when the order arrives.</p>
-            <p>For return questions, <a className="text-link" href="mailto:support@garievaprince.com">contact support</a> before ordering.</p>
-          </details>
+
+          <div className={styles.purchaseOptions}>
+            {activePalette && (activePalette.key || colors.length > 1) && (
+              <button type="button" className={styles.optionControl} aria-haspopup="dialog" onClick={() => setPanel("color")}>
+                <span aria-hidden="true" className={styles.swatch} style={{ backgroundColor: activePalette.hex || "#dedbd6" }} />
+                <span><small>Color</small><strong>{activePalette.label}</strong></span><Plus size={16} aria-hidden="true" />
+              </button>
+            )}
+            {hasSizeControl && (
+              <button type="button" className={styles.optionControl} aria-haspopup="dialog" onClick={() => setPanel("size")}>
+                <span><small>Size</small><strong>{selected?.size || "Choose a size"}</strong></span><ChevronDown size={16} aria-hidden="true" />
+              </button>
+            )}
+            <button type="button" className={`${styles.optionControl} ${styles.infoControl}`} aria-haspopup="dialog" onClick={() => setPanel("info")}>Info</button>
+          </div>
+
+          {activePalette && !activePalette.inStock && <p className={styles.stockNote}>This color is sold out. Select a size for restock alerts.</p>}
+          <div className={styles.purchaseAction}>
+            {needsSize ? <button type="button" className="primary-link" aria-haspopup="dialog" onClick={() => setPanel("size")}>Choose a size</button>
+              : available ? <AddToCart key={selected?.id ?? "standard"} id={product.id} name={product.name}
+                stock={product.stock} price={product.price} variants={selected ? [selected] : []} compact />
+                : <RestockNotificationForm key={selected?.id ?? "standard"} productId={product.id} productStock={product.stock}
+                  variants={selected ? [selected] : []} signedIn={signedIn} compact />}
+          </div>
         </section>
+
+        <details className={styles.related}>
+          <summary>More from Garieva Prince <Plus className={styles.relatedPlus} size={19} aria-hidden="true" /></summary>
+          {related.length ? <ul className={styles.relatedGrid}>
+            {related.map((piece) => <li key={piece.id}>
+              <Link href={`/products/${piece.slug}`}>
+                {piece.image_url && <Image unoptimized width={176} height={176} src={piece.image_url}
+                  loading="lazy" alt={piece.image_alt ?? ""} />}
+                <span>{piece.name}</span>
+              </Link>
+            </li>)}
+          </ul> : <p><Link href="/products" className="text-link">Browse the shop</Link></p>}
+        </details>
       </div>
 
-      <dialog ref={sizeDialog} className={`${styles.dialog} ${glassHostClass}`} data-gp-glass="panel" aria-labelledby={dialogTitle} onClose={() => setSizeOpen(false)}>
-        <LiquidMaterial show={sizeOpen} radius={12} />
-        <h2 id={dialogTitle}>Size guide</h2>
-        {sizeChart?.rows.length ? <table>
-          <caption>Garment measurements ({sizeChart.unit})</caption>
-          <thead><tr><th scope="col">Size</th>{chartFields.map((field) => <th key={field} scope="col" style={{ textTransform: "capitalize" }}>{field}</th>)}</tr></thead>
-          <tbody>{sizeChart.rows.map((row) => <tr key={row.size}>
-            <th scope="row">{row.size}</th>
-            {chartFields.map((field) => <td key={field}>{row[field] ?? "—"}</td>)}
-          </tr>)}</tbody>
-        </table> : <p>{publishedSizes.length
-          ? `Garment measurements are not listed. Size labels for this option: ${publishedSizes.join(", ")}.`
-          : "No size labels or garment measurements are listed for this piece."}</p>}
-        <p><a className="text-link" href="mailto:support@garievaprince.com">Ask support about fit</a></p>
-        <form method="dialog"><button type="submit" autoFocus className="outline-button">Close</button></form>
-      </dialog>
+      <ProductSheet open={panel !== null} title={panel ? titles[panel] : "Product options"} onClose={() => setPanel(null)}>
+        {panel === "color" && <ul className={styles.sheetOptions} aria-label="Colorways">
+          {colors.map((color) => <li key={color.key}>
+            <button type="button" aria-pressed={color.key === activeColor} onClick={() => chooseColor(color.key)}>
+              <span className={styles.swatch} style={{ backgroundColor: color.hex || "#dedbd6" }} aria-hidden="true" />
+              <strong>{color.label}</strong>{!color.inStock && <small>Sold out</small>}
+              {color.key === activeColor && <Check size={18} aria-hidden="true" />}
+            </button>
+          </li>)}
+        </ul>}
+
+        {panel === "size" && <>
+          <p className={styles.sheetHint}>{activePalette?.label ? `Sizes for ${activePalette.label}` : "Available sizes"}</p>
+          <ul className={styles.sheetOptions} aria-label="Sizes">
+            {sizes.map((variant) => <li key={variant.id}>
+              <button type="button" aria-pressed={selected?.id === variant.id}
+                onClick={() => { setVariantId(variant.id); setPanel(null); }}>
+                <strong>{variant.size || "Standard"}</strong>
+                <small>{variant.stock > 0 ? `${variant.stock.toLocaleString("en-US")} in stock` : "Sold out · Notify me"}</small>
+                {selected?.id === variant.id && <Check size={18} aria-hidden="true" />}
+              </button>
+            </li>)}
+          </ul>
+          <button type="button" className={styles.textControl} onClick={() => setPanel("fit")}>View sizing info</button>
+        </>}
+
+        {panel === "info" && <div className={styles.sheetCopy}>
+          <section><h3>{product.name}</h3><p>{product.description || "Product details are not listed yet."}</p></section>
+          <section><h3>Size &amp; Fit</h3>
+            <p>{sizeChart?.rows.length ? "Compare the garment measurements to a piece you already wear." : "Garment measurements are not listed for this piece."}</p>
+            <button type="button" className={styles.textControl} onClick={() => setPanel("fit")}>View sizing info</button>
+          </section>
+          <section><h3>Material &amp; Care</h3><p>Follow the instructions on the garment’s care label.</p></section>
+          <section><h3>Shipping &amp; Returns</h3><p>Doorstep delivery. Delivery fees are payable when the order arrives.</p>
+            <p>For return questions, <a className="text-link" href="mailto:support@garievaprince.com">contact support</a> before ordering.</p>
+          </section>
+        </div>}
+
+        {panel === "fit" && <div className={styles.sheetCopy}>
+          {sizeChart?.rows.length ? <div className={styles.chart}>
+            <table>
+              <caption>Garment measurements ({sizeChart.unit})</caption>
+              <thead><tr><th scope="col">Size</th>{chartFields.map((field) => <th key={field} scope="col">{field}</th>)}</tr></thead>
+              <tbody>{sizeChart.rows.map((row) => <tr key={row.size}>
+                <th scope="row">{row.size}</th>{chartFields.map((field) => <td key={field}>{row[field] ?? "—"}</td>)}
+              </tr>)}</tbody>
+            </table>
+          </div> : <p>{publishedSizes.length
+            ? `Garment measurements are not listed. Size labels for this option: ${publishedSizes.join(", ")}.`
+            : "No garment measurements are listed for this piece."}</p>}
+          <p><a className="text-link" href="mailto:support@garievaprince.com">Ask support about fit</a></p>
+          <button type="button" className={styles.textControl} onClick={() => setPanel("info")}>Back to product information</button>
+        </div>}
+      </ProductSheet>
     </article>
   );
 }

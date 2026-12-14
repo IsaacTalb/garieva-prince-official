@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ProductDetail } from "@/components/storefront/product-detail";
 import { combinedProductGallery } from "@/components/storefront/product-detail-data";
-import { getPublishedProductDetailsBySlug } from "@/lib/db/d1/catalog";
+import { getPublishedProductDetailsBySlug, getPublishedProducts } from "@/lib/db/d1/catalog";
 import { getMediaByProduct } from "@/lib/db/d1/product_media";
 import { getProductImages } from "@/lib/db/d1/product_images";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -27,7 +27,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     ? product.variants.some((variant) => variant.stock <= 0)
     : product.stock <= 0;
 
-  const [assets, legacyAssets, user, sizeChart] = await Promise.all([
+  const [assets, legacyAssets, user, sizeChart, otherPieces] = await Promise.all([
     getProductImages(product.id).catch((error: unknown) => {
       if (!isMissingGalleryTable(error)) throw error;
       return [];
@@ -35,6 +35,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     getMediaByProduct(product.id),
     canSubscribe ? getCurrentUser() : null,
     getProductSizeChart(product.id),
+    getPublishedProducts("", { limit: 5 }).catch(() => []),
   ]);
 
   const gallery = combinedProductGallery(assets, legacyAssets.map(({ object_key, alt_text }) =>
@@ -50,6 +51,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         fallback={null}
         signedIn={Boolean(user?.email)}
         sizeChart={sizeChart}
+        related={otherPieces.filter((piece) => piece.id !== product.id).slice(0, 4)}
       />
     </section>
   );

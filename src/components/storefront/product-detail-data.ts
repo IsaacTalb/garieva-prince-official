@@ -105,6 +105,17 @@ export function sizeForColor<T extends DetailVariant>(variants: T[], color: stri
     options.find((variant) => variant.stock > 0) ?? options[0];
 }
 
+/** A sized item is never added or subscribed without the shopper's choice. */
+export function selectedPurchaseVariant<T extends DetailVariant>(sizes: T[], variantId: string) {
+  return sizes.find((option) => option.id === variantId)
+    ?? (sizes.length === 1 && !sizes[0].size ? sizes[0] : undefined);
+}
+
+export function carryChosenSize<T extends DetailVariant>(variants: T[], color: string, selected?: T) {
+  if (!selected) return undefined;
+  return sizesForColor(variants, color).find((option) => colorKey(option.size) === colorKey(selected.size));
+}
+
 export function mediaForColor(
   media: DetailMedia[],
   color: string,

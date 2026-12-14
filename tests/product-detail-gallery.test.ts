@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { publishedProductKey, registeredProductAsset, resolveMediaRange } from "../src/lib/r2/public-product-assets";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
-import { colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
+import { carryChosenSize, selectedPurchaseVariant, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
 const base = "https://media.example.test/assets";
 const asset = (id: string, input: Partial<ProductImage> = {}): ProductImage => ({
@@ -137,4 +137,21 @@ test("Black and Blue jacket share a listing but never show each other's media or
   assert.deepEqual(mediaForColor(rows, " blue ", null, { exactOnly: true }).map(({ id }) => id), ["blue"]);
   assert.deepEqual(mediaForColor(rows.filter(({ id }) => id !== "blue"), "blue", rows[0], { exactOnly: true }), []);
   assert.deepEqual(mediaForColor(rows, "white", null).map(({ id }) => id), ["old"]);
+});
+
+
+test("purchase sheets only carry an explicitly chosen size available in the next color", () => {
+  const blueM = { id: "blue-m", colorName: "Blue", colorHex: "#263c9f", size: "M", stock: 0, price: 90 };
+  const blueXL = { ...blueM, id: "blue-xl", size: "XL", stock: 20 };
+  const blackM = { ...blueM, id: "black-m", colorName: "Black", stock: 14 };
+  const blackL = { ...blackM, id: "black-l", size: "L" };
+  const variants = [blackM, blackL, blueM, blueXL];
+  assert.equal(selectedPurchaseVariant([blackM, blackL], ""), undefined);
+  assert.equal(selectedPurchaseVariant([blackM, blackL], blueXL.id), undefined);
+  assert.equal(selectedPurchaseVariant([blackM, blackL], blackM.id), blackM);
+  assert.equal(carryChosenSize(variants, "blue", blackM), blueM);
+  assert.equal(carryChosenSize(variants, "Blue", blackL), undefined);
+  assert.equal(carryChosenSize(variants, "Blue"), undefined);
+  const standard = { ...blackM, size: null };
+  assert.equal(selectedPurchaseVariant([standard], ""), standard);
 });
