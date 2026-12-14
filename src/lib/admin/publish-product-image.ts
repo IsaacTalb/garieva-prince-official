@@ -5,7 +5,7 @@ import { getDatabase } from "@/lib/db/d1/client";
 import { getProductImageById } from "@/lib/db/d1/product_images";
 import { getR2, getR2Configuration } from "@/lib/r2/client";
 import { maxProductAssetBytes, MediaError, previewPath } from "./product-gallery-validation";
-import { normalizeProductImage, publicationPlan, type ProductImageTransforms } from "./product-image-transform";
+import { confirmPublicPhoto, normalizeProductImage, publicationPlan, type ProductImageTransforms } from "./product-image-transform";
 
 export async function publishProductImageDraft(productId: string, imageId: string, actorId: string, productName: string) {
   const db = getDatabase();
@@ -59,6 +59,7 @@ export async function publishProductImageDraft(productId: string, imageId: strin
     }));
     await Promise.all([put(plan.key, output), plan.poster && poster ? put(plan.poster.key, poster) : null]);
   } catch { throw new MediaError("Could not save the processed photo to public media. The original is still private.", 503); }
+  await Promise.all([confirmPublicPhoto(plan.url), plan.poster ? confirmPublicPhoto(plan.poster.url) : null]);
 
   // Update the existing row in place to preserve order, primary status, tags and alt text.
   // D1 executes the guarded audit and update together. A duplicate retry does not audit twice.

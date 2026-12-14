@@ -40,3 +40,15 @@ export async function normalizeProductImage(binding: ProductImageTransforms, sou
   if (!validateAsset(output, "image/webp")) throw new Error("Invalid normalized image");
   return output;
 }
+
+/** A successful R2 PUT does not prove that the configured web origin serves the file to shoppers. */
+export async function confirmPublicPhoto(url: string, request: typeof fetch = fetch) {
+  try {
+    const response = await request(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(6500) });
+    if (!response.ok || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "image/webp") {
+      throw new Error("Public image unavailable");
+    }
+  } catch {
+    throw new MediaError("The storefront media URL isn’t serving the processed image. Check the public R2 domain, then retry here. Your upload is still saved as a draft.", 503);
+  }
+}

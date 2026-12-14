@@ -13,7 +13,15 @@ export function colorKey(value: string | null): string {
  * Public detail data must not include admin previews, signed object URLs or arbitrary
  * origins. The managed public R2 prefix is the only external source accepted here.
  */
-export function publicProductAssetUrl(value: string | null, publicBase: string | undefined) {
+const publicProductKeyPattern = /^(?:product|garieva-prince\/media\/products)\/([a-z0-9_-]+)\/([a-z0-9_.\/-]+\.(?:png|jpe?g|webp|avif|gif|mp4|webm|img))$/i;
+
+function validPublicProductKey(key: string, productId?: string) {
+  const match = publicProductKeyPattern.exec(key);
+  return Boolean(match && (!productId || match[1] === productId) &&
+    !key.split("/").some((part) => !part || part === "." || part === ".."));
+}
+
+export function publicProductAssetUrl(value: string | null, publicBase: string | undefined, productId?: string) {
   if (!value || /[\\\u0000-\u001f\u007f]/u.test(value)) return null;
   try {
     if (value.startsWith("/") && !value.startsWith("//")) {
@@ -27,10 +35,11 @@ export function publicProductAssetUrl(value: string | null, publicBase: string |
     const parsed = new URL(value);
     const base = new URL(publicBase);
     const prefix = base.pathname.replace(/\/$/, "") + "/";
-    if (base.protocol !== "https:" || parsed.protocol !== "https:" || parsed.origin !== base.origin ||
+    if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash ||
+        parsed.protocol !== "https:" || parsed.origin !== base.origin ||
         parsed.username || parsed.password || parsed.search || parsed.hash || !parsed.pathname.startsWith(prefix)) return null;
     const path = decodeURIComponent(parsed.pathname.slice(prefix.length));
-    return /^(?:product|garieva-prince\/media\/products)\/[a-z0-9_-]+\/[a-z0-9_.-]+\.(?:png|jpe?g|webp|avif|gif|mp4|webm|img)$/i.test(path) ? value : null;
+    return validPublicProductKey(path, productId) ? parsed.href : null;
   } catch {
     return null;
   }
@@ -40,17 +49,41 @@ export function publicProductGallery(rows: ProductImage[], publicBase: string | 
   return [...rows]
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order || a.id.localeCompare(b.id))
     .flatMap((row) => {
-      const url = publicProductAssetUrl(row.url, publicBase);
+      const url = publicProductAssetUrl(row.url, publicBase, row.product_id);
       if (!url) return [];
       return [{
         id: row.id,
         url,
-        thumbnail_url: publicProductAssetUrl(row.thumbnail_url, publicBase),
+        thumbnail_url: publicProductAssetUrl(row.thumbnail_url, publicBase, row.product_id),
         alt_text: row.alt_text,
         media_type: row.media_type,
         color_variant: row.color_variant,
       }];
     });
+}
+
+type LegacyProductAsset = { object_key: string; alt_text: string | null };
+
+export function legacyProductAssetUrl(key: string, publicBase: string | undefined, productId: string) {
+  if (!publicBase || !validPublicProductKey(key, productId)) return null;
+  return publicProductAssetUrl(`${publicBase.replace(/\/$/, "")}/${key}`, publicBase, productId);
+}
+
+export function combinedProductGallery(
+  rows: ProductImage[], legacyRows: LegacyProductAsset[], publicBase: string | undefined, productId: string,
+): DetailMedia[] {
+  const gallery = publicProductGallery(rows.filter((row) => row.product_id === productId), publicBase);
+  const included = new Set(gallery.map(({ url }) => url));
+  for (const { object_key, alt_text } of legacyRows) {
+    const url = legacyProductAssetUrl(object_key, publicBase, productId);
+    if (!url || included.has(url)) continue;
+    included.add(url);
+    gallery.push({
+      id: `legacy:${object_key}`, url, thumbnail_url: null, alt_text, color_variant: null,
+      media_type: /\.(mp4|webm)$/i.test(url) ? "video" : /\.gif$/i.test(url) ? "gif" : "image",
+    });
+  }
+  return gallery;
 }
 
 export function mediaForColor(

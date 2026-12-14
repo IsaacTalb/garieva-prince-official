@@ -25,7 +25,6 @@ type CreateMediaInput = {
 export async function getMediaByProduct(productId: string): Promise<MediaItem[]> {
   const db = getDatabase();
   
-  // Use lateral join to get first image per product automatically
   const rows = await db`
     SELECT 
       pm.product_id,
@@ -34,14 +33,9 @@ export async function getMediaByProduct(productId: string): Promise<MediaItem[]>
       pm.position,
       pm.created_at
     FROM product_media pm
-    LEFT JOIN (
-      SELECT product_id, MIN(id) as min_id
-      FROM product_media
-      WHERE product_id = ${productId}
-      GROUP BY product_id
-    ) first_image ON pm.id = first_image.min_id
     WHERE pm.product_id = ${productId}
-    ORDER BY pm.position, pm.created_at
+    ORDER BY COALESCE(pm.position, 0), pm.created_at, pm.id
+    LIMIT 100
   `;
   
   return rows.map(row => ({

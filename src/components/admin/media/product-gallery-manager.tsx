@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Film, Image as ImageIcon, Plus, X } from "lucide-react";
 import { ProductUploadField } from "@/components/admin/catalog-create-asset";
-import { getMediaType, runProductUploads, type ProductUpload } from "@/components/admin/catalog-create-asset-queue";
+import { getMediaType, publishProductDraft, runProductUploads, type ProductUpload } from "@/components/admin/catalog-create-asset-queue";
 import { toast } from "sonner";
 import { LiquidMaterial, glassHostClass } from "@/components/ui/liquid-material";
 import type { ProductImage } from "@/lib/db/d1/product_images";
@@ -112,6 +112,34 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
     } finally { setBusy(false); }
   }
 
+  const privateRows = rows?.filter((row) => row.url.startsWith("/api/admin/")) ?? [];
+  const publicRows = rows?.filter((row) => !row.url.startsWith("/api/admin/")) ?? [];
+  const hasPublicPhotos = publicRows.some((row) => row.media_type === "image" || row.media_type === "gif");
+  const publishableDrafts = privateRows.filter((row) => row.media_type === "image" || row.media_type === "gif");
+
+  async function publishExistingDrafts() {
+    if (busy || hasPublicPhotos || !publishableDrafts.length) return;
+    setBusy(true);
+    let count = 0;
+    try {
+      for (const [index, row] of publishableDrafts.entries()) {
+        try {
+          await publishProductDraft(productId, row.id);
+          count++;
+        } catch (cause) {
+          const message = cause instanceof Error ? cause.message : "Publication failed.";
+          toast.error(`Draft ${index + 1}: ${message}`);
+        }
+      }
+      const failed = publishableDrafts.length - count;
+      if (failed) toast.warning(`${count} published; ${failed} not published. Review the remaining private drafts.`);
+      else toast.success(`${count} ${count === 1 ? "photo or GIF is" : "photos or GIFs are"} ready for the storefront.`);
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function reorder(from: number, to: number) {
     if (!rows || from < 0 || to < 0 || to >= rows.length || from === to) return;
     const ids = rows.map((row) => row.id);
@@ -147,6 +175,17 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
       </header>
       {error && <div role="alert" className={styles.feedback}><p>{error}</p><button type="button" onClick={() => void refresh()}>Retry</button></div>}
       {!error && rows === null && <p role="status">Loading gallery assets…</p>}
+      {rows && !error && (
+        <div className={styles.publication} aria-label="Gallery visibility">
+          <p role="status"><strong>{publicRows.length} public</strong> · {privateRows.length} private {privateRows.length === 1 ? "draft" : "drafts"}</p>
+          {!hasPublicPhotos && publishableDrafts.length > 0 && <>
+            <p>This gallery has no public photos or GIFs. Publish existing drafts to display them on the storefront without uploading them again. Videos will stay private.</p>
+            <button type="button" className={styles.publishExisting} disabled={busy} onClick={() => void publishExistingDrafts()}>
+              {busy ? "Working…" : `Publish ${publishableDrafts.length} ${publishableDrafts.length === 1 ? "photo or GIF" : "photos / GIFs"}`}
+            </button>
+          </>}
+        </div>
+      )}
       <ProductUploadField entries={uploads} onChange={setUploads} disabled={busy || !rows} />
       <label>
         <input type="checkbox" checked={publishSelected} disabled={busy || !rows}

@@ -109,3 +109,19 @@ test("only explicitly supported staged product formats resolve to normalized pub
   }) }) };
   await assert.rejects(normalizeProductImage(noTransform, source, false), /Invalid normalized image/);
 });
+
+test("publication checks the actual storefront URL and rejects private, redirected, or non-image responses", async () => {
+  const { confirmPublicPhoto } = await import("../src/lib/admin/product-image-transform");
+  const url = "https://public.example.test/product/p1/normalized.webp";
+  await confirmPublicPhoto(url, async (input, init) => {
+    assert.equal(input, url);
+    assert.equal(init?.method, "HEAD");
+    assert.equal(init?.redirect, "manual");
+    assert.equal(init?.headers, undefined);
+    return new Response(null, { headers: { "content-type": "image/webp" } });
+  });
+  for (const status of [301, 403, 404, 200]) {
+    await assert.rejects(confirmPublicPhoto(url, async () =>
+      new Response(null, { status, headers: { "content-type": "text/html" } })), { status: 503 });
+  }
+});

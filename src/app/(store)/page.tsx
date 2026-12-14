@@ -3,7 +3,7 @@ import Link from "next/link";
 import { BrandSignoff } from "@/components/storefront/brand-signoff";
 import { CoverCountdown } from "@/components/storefront/cover-countdown";
 import { CoverMedia } from "@/components/storefront/cover-media";
-import { PublishedProducts, ProductShowcaseLoading } from "@/components/storefront/product-showcase";
+import { HomeFloatingShowcase, HomeFloatingShowcaseLoading } from "@/components/storefront/home-floating-showcase";
 import { getHomepageCover } from "@/lib/db/d1/homepage-cover";
 import { listActiveHomepageContent } from "@/lib/db/d1/homepage_content";
 import {
@@ -60,10 +60,10 @@ export default async function HomePage() {
         ? <HomepageHeroes blocks={heroes} />
         : <HomepageCover {...effectiveCover} />}
       <HomepagePromotions blocks={forSection("promo_banner")} />
-      <section className="home-showcase" aria-label="All products">
-        <Suspense fallback={<ProductShowcaseLoading />}><PublishedProducts /></Suspense>
+      <div className="home-showcase">
+        <Suspense fallback={<HomeFloatingShowcaseLoading />}><HomeFloatingShowcase /></Suspense>
         <BrandSignoff />
-      </section>
+      </div>
     </>
   );
 }

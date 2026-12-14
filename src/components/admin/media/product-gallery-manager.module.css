@@ -23,3 +23,7 @@
 .dialog form { gap: .8rem; }
 .dialog :is(input, select) { width: 100%; min-height: 2.5rem; border: 1px solid currentColor; border-radius: .35rem; padding: .35rem .5rem; background: Canvas; color: CanvasText; }
 .dialog footer { display: flex; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; }
+
+.publication { display: grid; justify-items: start; gap: .55rem; padding: .85rem; border: 1px solid color-mix(in srgb, currentColor 26%, transparent); border-radius: .65rem; }
+.manager .publishExisting { background: #161616; color: #fff; min-height: 44px; }
+.manager .publishExisting:focus-visible { outline-color: #343434; }

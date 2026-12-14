@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
-import { colorwayContrast, mediaForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
+import { colorwayContrast, combinedProductGallery, mediaForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
 const base = "https://media.example.test/assets";
 const asset = (id: string, input: Partial<ProductImage> = {}): ProductImage => ({
@@ -64,4 +64,23 @@ test("colorway text switches for black, blue, near-white and medium gray", () =>
   assert.equal(colorwayContrast("#efefef"), "#000000");
   assert.equal(colorwayContrast("#777"), "#000000");
   assert.equal(colorwayContrast("invalid"), "#000000");
+});
+
+test("detail merges existing public uploads with CMS photos, without exposing drafts or another product's files", () => {
+  const older = "garieva-prince/media/products/p1/drive-photo.img";
+  const next = "product/p1/editorial/second.webp";
+  const rows = combinedProductGallery([
+    asset("draft", { url: "/api/admin/products/p1/images/some-id/file", is_primary: true }),
+    asset("cover", { is_primary: true }),
+    asset("bad-cross-product", { url: `${base}/product/p2/shared.webp` }),
+  ], [
+    { object_key: "product/p1/cover.webp", alt_text: "duplicate" },
+    { object_key: older, alt_text: "Legacy photo" },
+    { object_key: next, alt_text: "Nested photo" },
+    { object_key: "product/p2/secret.webp", alt_text: null },
+    { object_key: "cms-product-private/p1/secret.webp", alt_text: null },
+    { object_key: "product/p1/sub/../file.webp", alt_text: null },
+  ], base, "p1");
+  assert.deepEqual(rows.map(({ url }) => url), [`${base}/product/p1/cover.webp`, `${base}/${older}`, `${base}/${next}`]);
+  assert.equal(rows[1].alt_text, "Legacy photo");
 });

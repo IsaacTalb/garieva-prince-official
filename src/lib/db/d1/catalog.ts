@@ -1,25 +1,26 @@
 import "server-only";
 import { getDatabase } from "./client";
 import { publicProductSchema, type PublicProduct } from "@/schemas/catalog";
-import { publicProductAssetUrl } from "@/components/storefront/product-detail-data";
+import { legacyProductAssetUrl, publicProductAssetUrl } from "@/components/storefront/product-detail-data";
 
-function publicMediaUrl(key: unknown): string | null {
- const base = process.env.R2_PUBLIC_BASE_URL;
- if (!base || typeof key !== "string" || !/^product\/[a-zA-Z0-9_-]+\/[a-f0-9-]+\.webp$/.test(key)) return null;
- try { const url = new URL(base); if (url.protocol !== "https:") return null; return `${base.replace(/\/$/, "")}/${key}`; } catch { return null; }
-}
-async function firstPublishedMedia(ids: string[], includeGallery = true) {
+const isStillAsset = (url: string) => /\.(?:jpe?g|png|webp|avif|img)$/i.test(url);
+
+async function firstPublishedMedia(ids: string[]) {
  if (!ids.length) return new Map<string, { image_url: string | null; image_alt: string | null }>();
  const rows = await getDatabase()`SELECT product_id, object_key, alt_text FROM (
   SELECT pm.product_id, pm.object_key, pm.alt_text,
     ROW_NUMBER() OVER (PARTITION BY pm.product_id ORDER BY COALESCE(pm.position,0), pm.id) AS rank
   FROM product_media pm JOIN products p ON p.id=pm.product_id
   WHERE p.is_active=1 AND pm.product_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
- ) WHERE rank=1`;
- const media = new Map<string, { image_url: string | null; image_alt: string | null }>(
-  rows.map(row => [String(row.product_id), { image_url: publicMediaUrl(row.object_key), image_alt: row.alt_text ?? null }])
- );
- if (!includeGallery) return media;
+ ) WHERE rank<=12 ORDER BY product_id, rank`;
+ const publicBase = process.env.R2_PUBLIC_BASE_URL;
+ const media = new Map<string, { image_url: string | null; image_alt: string | null }>();
+ for (const row of rows) {
+  const id = String(row.product_id);
+  if (media.has(id) || typeof row.object_key !== "string") continue;
+  const url = legacyProductAssetUrl(row.object_key, publicBase, id);
+  if (url && isStillAsset(url)) media.set(id, { image_url: url, image_alt: row.alt_text ?? null });
+ }
  const gallery = await getDatabase()`
   SELECT product_id, url, thumbnail_url, alt_text, media_type
   FROM product_images
@@ -31,16 +32,19 @@ async function firstPublishedMedia(ids: string[], includeGallery = true) {
  for (const row of gallery) {
   const id = String(row.product_id);
   if (picked.has(id)) continue;
-  const asset = row.media_type === "image" ? row.thumbnail_url ?? row.url : row.thumbnail_url;
-  const url = publicProductAssetUrl(typeof asset === "string" ? asset : null, process.env.R2_PUBLIC_BASE_URL);
-  if (!url || !/\.(?:jpe?g|png|webp|avif|img)$/i.test(url)) continue;
+  const variants = row.media_type === "image" ? [row.thumbnail_url, row.url] : [row.thumbnail_url];
+  const url = variants.map((asset) => publicProductAssetUrl(typeof asset === "string" ? asset : null, publicBase, id))
+    .find((asset) => asset && isStillAsset(asset));
+  if (!url) continue;
   media.set(id, { image_url: url, image_alt: typeof row.alt_text === "string" ? row.alt_text : null });
   picked.add(id);
  }
  return media;
 }
 
-export async function getPublishedProducts(search = ""): Promise<PublicProduct[]> {
+export async function getPublishedProducts(search = "", options: { limit?: number } = {}): Promise<PublicProduct[]> {
+  const requested = options.limit ?? 48;
+  const limit = Number.isFinite(requested) ? Math.min(48, Math.max(1, Math.trunc(requested))) : 48;
   const db = getDatabase();
   const term = search.trim().slice(0, 120);
   const rows = await db`
@@ -53,7 +57,7 @@ export async function getPublishedProducts(search = ""): Promise<PublicProduct[]
         OR lower(COALESCE(description, '')) LIKE lower(${"%" + term + "%"})
       )
     ORDER BY created_at DESC, id DESC
-    LIMIT 48
+    LIMIT ${limit}
   `;
 
   const media = await firstPublishedMedia(rows.map(row => String(row.id)));
@@ -112,14 +116,9 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
   const [row] = rows;
   if (!row) return null;
 
-  // Detail renders the full gallery separately. Keep its legacy fallback independent
-  // so that another colorway's first photo never becomes a universal fallback.
-  const media = await firstPublishedMedia([String(row.id)], false);
+  // The product detail route loads its full gallery independently.
   return {
-    ...publicProductSchema.parse({
-      ...row,
-      ...(media.get(String(row.id)) ?? { image_url: null, image_alt: null }),
-    }),
+    ...publicProductSchema.parse({ ...row, image_url: null, image_alt: null }),
     stock: Number(row.stock),
     price: Number(row.price),
     variants: rows

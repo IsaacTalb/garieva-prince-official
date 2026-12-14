@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { AddToCart } from "@/components/checkout/add-to-cart";
 import { LiquidMaterial, LiquidSecondaryAction, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
 import { RestockNotificationForm } from "./restock-notification-form";
-import { colorKey, colorwayContrast, mediaForColor, type DetailMedia } from "./product-detail-data";
+import { colorKey, mediaForColor, type DetailMedia } from "./product-detail-data";
 import { measurementFields, type ProductSizeChart } from "@/schemas/product-size-chart";
 import styles from "./product-detail.module.css";
 import { useProductGallerySwipe } from "./product-gallery-swipe";
@@ -78,9 +78,11 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   const displayColor = hoverColor ?? activeColor;
   const previewing = displayColor !== activeColor;
   const previewLabel = colors.find(({ key }) => key === displayColor)?.label;
-  const visibleMedia = colors.some((color) => color.key)
+  const matchingMedia = colors.some((color) => color.key)
     ? mediaForColor(gallery, displayColor, fallback)
     : gallery.length ? gallery : fallback ? [fallback] : [];
+  const showingAnotherColor = matchingMedia.length === 0 && gallery.length > 0;
+  const visibleMedia = showingAnotherColor ? gallery : matchingMedia;
   const media = visibleMedia.find((asset) => asset.id === selectedMedia) ?? visibleMedia[0];
   const activeMediaIndex = media ? visibleMedia.indexOf(media) : -1;
   const canSwipe = visibleMedia.length > 1 && media?.media_type !== "video";
@@ -95,7 +97,6 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   const price = selected?.price ?? product.price;
   const available = product.variants.length ? Boolean(selected && selected.stock > 0) : product.stock > 0;
   const tint = colors.find(({ key }) => key === displayColor)?.hex || "#eeeeec";
-  const contrast = colorwayContrast(tint);
   const chartFields = measurementFields.filter((field) => sizeChart?.rows.some((row) => row[field] !== null));
   const publishedSizes = [...new Set(product.variants.flatMap(({ size }) => size ? [size] : []))];
 
@@ -111,8 +112,9 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
   }
 
   return (
-    <article className={styles.detail} style={{ "--pdp-color": tint, "--pdp-contrast": contrast, "--pdp-bar-height": barHeight ? `${barHeight}px` : undefined } as CSSProperties}>
+    <article className={styles.detail} style={{ "--pdp-color": tint, "--pdp-bar-height": barHeight ? `${barHeight}px` : undefined } as CSSProperties}>
       <section className={styles.gallery} aria-label="Product media">
+        {showingAnotherColor && <p className={styles.galleryNotice} role="status">No photos for this color yet. Showing other colorways.</p>}
         <div className={styles.stage} data-swipe-enabled={canSwipe ? "true" : undefined}
           onPointerDown={swipe.onPointerDown} onPointerMove={swipe.onPointerMove} onPointerUp={swipe.onPointerUp}
           onPointerCancel={swipe.onPointerCancel} onLostPointerCapture={swipe.onLostPointerCapture} onPointerLeave={swipe.onPointerLeave}
@@ -120,7 +122,7 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart 
           <div className={styles.swipeLayer} ref={swipeLayer}>
           {!media ? (
             <div className={styles.placeholder}><ShoppingBag aria-hidden="true" size={48} strokeWidth={1} />
-              <p>Product photography is coming.</p></div>
+              <p>No published photos for this product yet.</p></div>
           ) : media.media_type === "video" ? (
             <video key={`${media.id}:${media.id === playedMedia}`} className={styles.stageAsset} src={media.url}
               poster={media.thumbnail_url ?? undefined} controls muted playsInline
