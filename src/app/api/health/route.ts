@@ -1,3 +1,5 @@
+import { hasNativeProductMediaBucket } from "@/lib/r2/product-media-bucket";
+
 /**
  * Health check endpoint for Garieva Prince
  * Validates: authentication config, database connectivity (optional), R2 binding (optional)
@@ -31,6 +33,8 @@ export async function GET() {
       result.services.r2 = 'not bound (development mode)';
     }
     
+    if (hasNativeProductMediaBucket()) result.services.product_media = "R2 bucket bound";
+
     // Check Brevo email service
     if (process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL) {
       result.services.brevo = 'configured';

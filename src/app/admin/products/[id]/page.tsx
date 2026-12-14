@@ -36,7 +36,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         <div><CatalogRemoveButton resource="products" id={id} afterHref="/admin/products" /></div>
         {record && (
           <>
-            <ProductGalleryManager productId={id} colorways={colorways} />
+            <ProductGalleryManager productId={id} colorways={colorways} productActive={Number(record.is_active) === 1} />
             <ProductSizeChartEditor productId={id} chart={sizeChart} />
             <section className="content-card" aria-label="Size and color availability">
               <h2>Size and color availability</h2>

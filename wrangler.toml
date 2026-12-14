@@ -61,3 +61,8 @@ service = "garieva-prince-official"
 
 [env.production.images]
 binding = "IMAGES"
+
+# Existing production bucket; drafts and restricted files are never routed here.
+[[env.production.r2_buckets]]
+binding = "PRODUCT_MEDIA_PUBLIC"
+bucket_name = "garievaprinceofficial"

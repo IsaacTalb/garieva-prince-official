@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { registeredProductImage } from "../src/lib/r2/public-product-assets";
+import { publishedProductKey, registeredProductAsset, resolveMediaRange } from "../src/lib/r2/public-product-assets";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
 import { colorwayContrast, combinedProductGallery, mediaForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
@@ -93,12 +93,26 @@ test("public photo delivery only serves exact registered images, not drafts, unr
   const legacy = "garieva-prince/media/products/p1/legacy.img";
   const draft = asset("draft", { url: "/api/admin/products/p1/images/id/file", thumbnail_url: `${base}/${poster}` });
   const published = asset("photo", { url: `${base}/${image}`, thumbnail_url: `${base}/${poster}` });
-  assert.equal(registeredProductImage("p1", image, base, [published], []), true);
-  assert.equal(registeredProductImage("p1", poster, base, [published], []), true);
-  assert.equal(registeredProductImage("p1", poster, base, [draft], []), false);
-  assert.equal(registeredProductImage("p2", image, base, [published], []), false);
-  assert.equal(registeredProductImage("p1", image, base, [], []), false);
-  assert.equal(registeredProductImage("p1", legacy, undefined, [], [{ object_key: legacy }]), true);
-  assert.equal(registeredProductImage("p1", "cms-product-private/p1/private.webp", base, [], [{ object_key: "cms-product-private/p1/private.webp" }]), false);
-  assert.equal(registeredProductImage("p1", image, base, [asset("signed", { url: `${base}/${image}?signature=secret` })], []), false);
+  assert.equal(registeredProductAsset("p1", image, base, [published], []), true);
+  assert.equal(registeredProductAsset("p1", poster, base, [published], []), true);
+  assert.equal(registeredProductAsset("p1", poster, base, [draft], []), false);
+  assert.equal(registeredProductAsset("p2", image, base, [published], []), false);
+  assert.equal(registeredProductAsset("p1", image, base, [], []), false);
+  assert.equal(registeredProductAsset("p1", legacy, undefined, [], [{ object_key: legacy }]), true);
+  assert.equal(registeredProductAsset("p1", "cms-product-private/p1/private.webp", base, [], [{ object_key: "cms-product-private/p1/private.webp" }]), false);
+  assert.equal(registeredProductAsset("p1", image, base, [asset("signed", { url: `${base}/${image}?signature=secret` })], []), false);
+});
+
+
+test("automatic uploads use same-origin delivery without CDN configuration; video ranges are bounded", () => {
+  const key = "product/p1/cms-upload.mp4";
+  const url = `/media/product-assets/p1/${key}`;
+  assert.equal(publishedProductKey(url, undefined, "p1"), key);
+  assert.equal(publishedProductKey(url, undefined, "p2"), null);
+  assert.equal(publishedProductKey(url + "?token=secret", undefined, "p1"), null);
+  assert.deepEqual(publicProductGallery([asset("upload", { url, media_type: "video" })], undefined).map(row => row.url), [url]);
+  assert.deepEqual(resolveMediaRange("bytes=2-5", 12), { offset: 2, length: 4 });
+  assert.deepEqual(resolveMediaRange("bytes=-30", 12), { offset: 0, length: 12 });
+  assert.deepEqual(resolveMediaRange("bytes=11-", 12), { offset: 11, length: 1 });
+  for (const value of ["bytes=12-", "bytes=5-4", "bytes=-0", "bytes=0-3,8-"]) assert.equal(resolveMediaRange(value, 12), null);
 });

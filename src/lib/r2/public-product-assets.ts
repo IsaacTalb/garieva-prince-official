@@ -8,6 +8,8 @@ export function isProductAssetKey(key: string, productId?: string) {
 
 export function publishedProductKey(value: string, publicBase: string | undefined, productId?: string) {
   if (isProductAssetKey(value, productId)) return value;
+  const internal = /^\/media\/product-assets\/([A-Za-z0-9_-]+)\/(.+)$/.exec(value);
+  if (internal && (!productId || internal[1] === productId) && isProductAssetKey(internal[2], internal[1])) return internal[2];
   if (!publicBase || /[\\\u0000-\u001f\u007f]/u.test(value)) return null;
   try {
     const parsed = new URL(value);
@@ -29,16 +31,29 @@ export function isProductImageKey(key: string) {
   return /\.(?:png|jpe?g|webp|avif|gif|img)$/i.test(key);
 }
 
-export function registeredProductImage(
+export function registeredProductAsset(
   productId: string, key: string, publicBase: string | undefined,
   rows: { url: string; thumbnail_url: string | null; media_type: string }[],
   legacy: { object_key: string }[],
 ) {
-  return isProductAssetKey(key, productId) && isProductImageKey(key) &&
+  return isProductAssetKey(key, productId) &&
     (legacy.some(({ object_key }) => object_key === key) || rows.some((row) => {
       // A draft's poster must not make its file reachable on a public route.
       if (!publishedProductKey(row.url, publicBase, productId)) return false;
-      return (row.media_type !== "video" && publishedProductKey(row.url, publicBase, productId) === key) ||
-        (row.thumbnail_url !== null && publishedProductKey(row.thumbnail_url, publicBase, productId) === key);
+      return (publishedProductKey(row.url, publicBase, productId) === key) ||
+        (isProductImageKey(key) && row.thumbnail_url !== null && publishedProductKey(row.thumbnail_url, publicBase, productId) === key);
     }));
+}
+
+
+export function resolveMediaRange(header: string, size: number) {
+  const match = /^bytes=(\d{0,12})-(\d{0,12})$/.exec(header);
+  if (!match || !size || (!match[1] && !match[2])) return null;
+  if (!match[1]) {
+    const length = Math.min(Number(match[2]), size);
+    return length > 0 ? { offset: size - length, length } : null;
+  }
+  const offset = Number(match[1]);
+  const end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  return offset <= end ? { offset, length: end - offset + 1 } : null;
 }

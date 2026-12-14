@@ -51,7 +51,9 @@ export function publicProductGallery(rows: ProductImage[], publicBase: string | 
   return [...rows]
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order || a.id.localeCompare(b.id))
     .flatMap((row) => {
-      const url = row.media_type === "video" ? publicProductAssetUrl(row.url, publicBase, row.product_id)
+      const key = row.media_type === "video" ? publishedProductKey(row.url, publicBase, row.product_id) : null;
+      const url = key && /\.(mp4|webm)$/i.test(key) ? productImagePath(row.product_id, key)
+        : row.media_type === "video" ? publicProductAssetUrl(row.url, publicBase, row.product_id)
         : storefrontProductImage(row.url, publicBase, row.product_id);
       if (!url) return [];
       return [{
@@ -69,9 +71,7 @@ type LegacyProductAsset = { object_key: string; alt_text: string | null };
 
 export function legacyProductAssetUrl(key: string, publicBase: string | undefined, productId: string) {
   if (!isProductAssetKey(key, productId)) return null;
-  if (isProductImageKey(key)) return productImagePath(productId, key);
-  if (!publicBase) return null;
-  return publicProductAssetUrl(`${publicBase.replace(/\/$/, "")}/${key}`, publicBase, productId);
+  return productImagePath(productId, key);
 }
 
 export function combinedProductGallery(

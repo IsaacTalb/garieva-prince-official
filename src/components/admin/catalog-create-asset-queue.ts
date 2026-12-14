@@ -14,24 +14,26 @@ export function getMediaType(file: File) {
   return types[file.name.split(".").at(-1)?.toLowerCase() ?? ""] ?? "";
 }
 
-export async function stageCreatedCatalogAsset({ action, table, id, file, quiet = false }: {
+export async function stageCreatedCatalogAsset({ action, table, id, file, quiet = false, publish = false }: {
   action: "product" | "campaign";
   table?: "collections" | "drops";
   id: string;
   file: File;
   quiet?: boolean;
+  publish?: boolean;
 }) {
   if (action === "campaign" && !table) throw new Error("The campaign type is missing.");
   const mediaType = getMediaType(file);
   if (!mediaType || file.size < 1 || file.size > limit) throw new Error("Choose a supported file up to 5 MiB.");
   const endpoint = action === "product"
-    ? `/api/admin/products/${encodeURIComponent(id)}/images`
+    ? `/api/admin/products/${encodeURIComponent(id)}/images${publish ? "?publish=1" : ""}`
     : `/api/admin/campaign-cover/draft?${new URLSearchParams({ kind: table!, id })}`;
   const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": mediaType }, body: file })
     .catch(() => { throw new UnconfirmedUploadError("Upload could not be confirmed. Check the gallery before adding this file again."); });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true) {
-    if (!result || response.status >= 500) throw new UnconfirmedUploadError("Upload could not be confirmed. Check the gallery before adding this file again.");
+    if (!result || response.status >= 500) throw new UnconfirmedUploadError(
+      typeof result?.message === "string" ? result.message : "Upload could not be confirmed. Check the gallery before adding this file again.");
     throw new Error(typeof result?.message === "string" ? result.message : "Private upload failed.");
   }
   const message = typeof result.message === "string" ? result.message : "Private draft uploaded.";
@@ -59,40 +61,23 @@ export async function publishProductDraft(productId: string, id: string) {
   if (typeof result.message === "string" && /activity log/i.test(result.message)) toast.warning(result.message);
 }
 
-export async function runProductUploads(id: string, entries: ProductUpload[], publishPhotos: boolean,
+export async function runProductUploads(id: string, entries: ProductUpload[], publish: boolean,
   update: (key: string, status: UploadStatus, message?: string) => void) {
   const ready = entries.filter(({ status }) => status === "queued" || status === "failed");
   let needsReview = entries.some(({ status }) => status === "unconfirmed" || status === "private");
   let failed = false;
   for (const { key, file } of ready) {
-    update(key, "uploading", "Uploading privately…");
-    let draftId: string | null;
+    update(key, "uploading", publish ? "Uploading and attaching to the storefront…" : "Uploading privately…");
     try {
-      draftId = await stageCreatedCatalogAsset({ action: "product", id, file, quiet: true });
+      const idHeader = await stageCreatedCatalogAsset({ action: "product", id, file, quiet: true, publish });
+      if (!idHeader) throw new UnconfirmedUploadError("Upload returned no gallery record. Refresh the gallery before trying again.");
+      update(key, "done", publish ? "Attached to the storefront" : "Saved as a private draft");
     } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : "Private upload failed.";
+      const reason = cause instanceof Error ? cause.message : "Upload failed.";
       const uncertain = cause instanceof UnconfirmedUploadError;
       if (uncertain) needsReview = true;
       else failed = true;
       update(key, uncertain ? "unconfirmed" : "failed", reason);
-      continue;
-    }
-    if (publishPhotos && !getMediaType(file).startsWith("video/")) {
-      if (!draftId) {
-        needsReview = true;
-        update(key, "private", "Staged privately. Open the gallery to publish this file.");
-        continue;
-      }
-      update(key, "uploading", "Making storefront-ready…");
-      try {
-        await publishProductDraft(id, draftId);
-        update(key, "done", "Storefront-ready");
-      } catch (cause) {
-        needsReview = true;
-        update(key, "private", cause instanceof Error ? `Private upload complete. ${cause.message}` : "Private upload complete. Check the gallery for publication status.");
-      }
-    } else {
-      update(key, "done", publishPhotos ? "Video staged privately" : "Staged privately");
     }
   }
   return { needsReview, failed, attempted: ready.length };

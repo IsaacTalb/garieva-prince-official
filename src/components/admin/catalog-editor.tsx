@@ -202,10 +202,10 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
         {isAssetCreate && <fieldset className={styles.group}>
           <legend>Storefront media</legend>
           {action === "product" ? <>
-            <p>Uploads start as private drafts. Open the product gallery to review, reorder, and publish them. Videos remain private unless you attach a verified public video.</p>
+            <p>Choose photos, GIFs, or short videos. Files are attached automatically when you create a visible product with storefront upload selected. Otherwise they’re saved as private drafts.</p>
             <ProductUploadField entries={productUploads} onChange={setProductUploads} disabled={busy} />
             {visible && !createdProductId && <label><input type="checkbox" checked={publishPhotos} disabled={busy}
-              onChange={(event) => setPublishPhotos(event.currentTarget.checked)} /> Publish selected photos and GIFs to the storefront when saved</label>}
+              onChange={(event) => setPublishPhotos(event.currentTarget.checked)} /> Show uploaded media on the storefront</label>}
           </> : <CatalogCreateAssetField file={assetFile} onChange={setAssetFile} />}
         </fieldset>}
         <div className={styles.footer}>

@@ -1,10 +1,13 @@
-import { HeadObjectCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import {
   deleteProductImage, getProductImages, registerPublishedProductImage, reorderProductImages,
   setPrimaryProductImage, updateProductImage,
 } from "@/lib/db/d1/product_images";
+import { prepareProductMedia } from "@/lib/admin/prepare-product-media";
+import { headPublicProductFile, listPublicProductFiles } from "@/lib/r2/product-media-bucket";
+import { isProductAssetKey, productImagePath, publishedProductKey } from "@/lib/r2/public-product-assets";
 import { publishProductImageDraft } from "@/lib/admin/publish-product-image";
-import { getR2, getR2Configuration } from "@/lib/r2/client";
+import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
 import {
   authorizeMedia, canonicalPublicUrl, isAssetMime, limitedBytes, logProductMedia,
   maxProductAssetBytes, MediaError, mediaFailure, mediaMutation, mediaResponse,
@@ -18,53 +21,48 @@ export async function GET(request: Request, { params }: RouteContext) {
     const { productId } = await params;
     await authorizeMedia(productId);
     if (new URL(request.url).searchParams.get("published") === "1") {
-      const config = getR2Configuration();
-      const base = config.R2_PUBLIC_BASE_URL.replace(/\/$/, "");
       const prefixes = [`product/${productId}/`, `garieva-prince/media/products/${productId}/`];
-      const results = await Promise.all(prefixes.map((Prefix) => getR2().send(new ListObjectsV2Command({
-        Bucket: config.R2_PUBLIC_BUCKET_NAME, Prefix, MaxKeys: 40,
-      }))));
-      const assets = results.flatMap(({ Contents }) => (Contents ?? []).flatMap(({ Key, Size }) => {
-        if (!Key || !Size) return [];
-        const extension = Key.split(".").at(-1)?.toLowerCase();
+      let results;
+      try { results = await Promise.all(prefixes.map(listPublicProductFiles)); }
+      catch { throw new MediaError("Could not read the storefront media bucket. New uploads do not need this list.", 503); }
+      const assets = results.flatMap(({ files }) => files.flatMap(({ key, size }) => {
+        if (!key || !size || !isProductAssetKey(key, productId)) return [];
+        const extension = key.split(".").at(-1)?.toLowerCase();
         const type = extension === "gif" ? "gif" : extension === "mp4" || extension === "webm" ? "video"
-          : extension && ["avif", "jpg", "jpeg", "png", "webp"].includes(extension) ? "image" : null;
-        if (!type) return [];
-        try {
-          const canonical = canonicalPublicUrl(`${base}/${Key}`, base, productId);
-          return [{ name: Key.split("/").at(-1), url: canonical.url, type }];
-        } catch { return []; }
+          : extension && ["avif", "jpg", "jpeg", "png", "webp", "img"].includes(extension) ? "image" : null;
+        return type ? [{ name: key.split("/").at(-1), url: productImagePath(productId, key), type }] : [];
       }));
-      return mediaResponse(true, "Published product assets loaded.", { assets, truncated: results.some(({ IsTruncated }) => IsTruncated) });
+      return mediaResponse(true, "Existing storefront files loaded.", { assets, truncated: results.some(result => result.truncated) });
     }
     return mediaResponse(true, "Gallery loaded.", await getProductImages(productId));
   } catch (error) { return mediaFailure(error); }
 }
 
 async function inspectPublicAsset(productId: string, url: string, mediaType: "image" | "video" | "gif") {
-  const config = getR2Configuration();
-  const asset = canonicalPublicUrl(url, config.R2_PUBLIC_BASE_URL, productId);
+  const base = process.env.R2_PUBLIC_BASE_URL;
+  const key = publishedProductKey(url, base, productId) ??
+    (base ? canonicalPublicUrl(url, base, productId).key : null);
+  if (!key || !isProductAssetKey(key, productId)) throw new MediaError("Choose a storefront file for this product.", 400);
   try {
-    const { ContentType, ContentLength } = await getR2().send(new HeadObjectCommand({
-      Bucket: config.R2_PUBLIC_BUCKET_NAME, Key: asset.key,
-    }));
-    if (!ContentLength || !(isAssetMime(ContentType) || ContentType === "image/avif")
-      || (mediaType === "video" ? !ContentType.startsWith("video/")
-        : mediaType === "gif" ? ContentType !== "image/gif"
-          : !ContentType.startsWith("image/") || ContentType === "image/gif")) {
-      throw new MediaError("That public object does not match the selected asset type.", 400);
+    const file = await headPublicProductFile(key);
+    const mime = file?.mime;
+    if (!file?.size || !(isAssetMime(mime) || mime === "image/avif")
+      || (mediaType === "video" ? !mime.startsWith("video/")
+        : mediaType === "gif" ? !mime.startsWith("image/")
+          : !mime.startsWith("image/") || mime === "image/gif")) {
+      throw new MediaError("That file does not match the selected media type.", 400);
     }
   } catch (error) {
     if (error instanceof MediaError) throw error;
     throw new MediaError("Could not verify that public product asset.", 400);
   }
-  return asset.url;
+  return productImagePath(productId, key);
 }
 
 export async function POST(request: Request, { params }: RouteContext) {
   try {
     const { productId } = await params;
-    const { actorId, name, db } = await authorizeMedia(productId, request);
+    const { actorId, name, db, isActive } = await authorizeMedia(productId, request);
     const contentType = request.headers.get("content-type");
     if (contentType === "application/json" || contentType?.startsWith("application/json;")) {
       const bytes = await limitedBytes(request, 16_384);
@@ -74,8 +72,9 @@ export async function POST(request: Request, { params }: RouteContext) {
       if (!parsed.success) throw new MediaError("Review the submitted gallery fields.", 400);
       const value = parsed.data;
       if (value.action === "publish_draft") {
+        if (!isActive) throw new MediaError("Make this product visible before publishing drafts.", 409);
         const image = await publishProductImageDraft(productId, value.id, actorId, name);
-        return mediaResponse(true, "Photo published. It is visible when the product is live.", image);
+        return mediaResponse(true, "Media published. It is visible when the product is live.", image);
       }
       if (value.action === "register") {
         const url = await inspectPublicAsset(productId, value.url, value.media_type);
@@ -119,8 +118,28 @@ export async function POST(request: Request, { params }: RouteContext) {
     const asset = validateAsset(bytes, contentType);
     if (!asset) throw new MediaError("The file header does not match the selected media format.", 400);
     const id = crypto.randomUUID();
+    if (new URL(request.url).searchParams.get("publish") === "1") {
+      if (!isActive) throw new MediaError("Make this product visible or upload as a private draft.", 409);
+      const [room] = await db`SELECT 1 WHERE (SELECT COUNT(*) FROM product_images WHERE product_id=${productId}) < 100`;
+      if (!room) throw new MediaError("The product gallery is full.", 409);
+      const media = await prepareProductMedia(productId, id, bytes, asset.mime);
+      const [attached] = await db.batch([
+        { query: `INSERT INTO product_images (id,product_id,media_type,url,thumbnail_url,sort_order)
+          SELECT ?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1)+1 FROM product_images WHERE product_id=?)
+          WHERE EXISTS (SELECT 1 FROM products WHERE id=? AND is_active=1)
+            AND (SELECT COUNT(*) FROM product_images WHERE product_id=?) < 100`,
+          params: [id, productId, media.media_type, media.url, media.thumbnail_url, productId, productId, productId] },
+        { query: `INSERT INTO admin_activity_log (id,admin_user_id,action,entity_type,entity_id,summary)
+          SELECT ?,?,'created','product_image',id,? FROM product_images WHERE id=? AND product_id=?`,
+          params: [crypto.randomUUID(), actorId, `Uploaded storefront media for ${name}`.slice(0, 500), id, productId] },
+      ]);
+      if (attached !== 1) throw new MediaError("The gallery filled up or the product was removed before the file could be attached.", 409);
+      const response = mediaResponse(true, "Media uploaded and attached. It is visible when the product is live.", await getProductImages(productId), 201);
+      response.headers.set("X-Product-Image-Id", id);
+      return response;
+    }
     const objectKey = `cms-product-private/${productId}/${id}.${asset.extension}`;
-    const bucket = getR2Configuration().R2_PRIVATE_BUCKET_NAME;
+    const bucket = getPrivateR2BucketName();
     const client = getR2();
 
     // Reserve before R2 writes. A distinct prefix keeps these files outside the existing publication contract.

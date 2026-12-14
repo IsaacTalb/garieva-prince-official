@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Film, Image as ImageIcon, Plus, X } from "lucide-react";
 import { ProductUploadField } from "@/components/admin/catalog-create-asset";
-import { getMediaType, publishProductDraft, runProductUploads, type ProductUpload } from "@/components/admin/catalog-create-asset-queue";
+import { publishProductDraft, runProductUploads, type ProductUpload } from "@/components/admin/catalog-create-asset-queue";
 import { toast } from "sonner";
 import { LiquidMaterial, glassHostClass } from "@/components/ui/liquid-material";
 import type { ProductImage } from "@/lib/db/d1/product_images";
@@ -14,14 +14,14 @@ type PublishedAsset = { name: string; url: string; type: "image" | "gif" | "vide
 
 type Payload = { success: boolean; message: string; data: unknown };
 
-type Props = { productId: string; colorways: string[] };
+type Props = { productId: string; colorways: string[]; productActive: boolean };
 
-export function ProductGalleryManager({ productId, colorways }: Props) {
+export function ProductGalleryManager({ productId, colorways, productActive }: Props) {
   const heading = useId();
   const dialogHeading = useId();
   const colors = useId();
   const [uploads, setUploads] = useState<ProductUpload[]>([]);
-  const [publishSelected, setPublishSelected] = useState(false);
+  const [publishSelected, setPublishSelected] = useState(true);
   const dialog = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<ProductImage[] | null>(null);
   const [error, setError] = useState("");
@@ -63,9 +63,9 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
       const payload = await responsePayload(await fetch(`${api}?published=1`, { cache: "no-store" }));
       const { assets, truncated } = payload.data as { assets: PublishedAsset[]; truncated: boolean };
       setPublished(assets);
-      setPublicationNote(truncated ? "Showing the first published files. You can also paste a URL."
-        : assets.length ? "Choose a file or paste its published URL." : "No published files were found for this product. You can paste a known URL.");
-    } catch { setPublicationNote("Couldn’t list published files. You can still paste a published URL."); }
+      setPublicationNote(truncated ? "Showing the first stored files for this product."
+        : assets.length ? "Choose an existing file to attach to this product." : "No existing files found. Use Upload to add your files.");
+    } catch (cause) { setPublicationNote(cause instanceof Error ? cause.message : "Could not list existing files. Use Upload to add new files."); }
   }
 
   async function refresh() {
@@ -99,26 +99,21 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
     if (busy) return;
     setBusy(true);
     try {
-      const { failed, needsReview } = await runProductUploads(productId, uploads, publishSelected,
+      const { failed, needsReview } = await runProductUploads(productId, uploads, publishSelected && productActive,
         (key, status, message) => setUploads((entries) => entries.map((entry) =>
           entry.key === key ? { ...entry, status, message } : entry)));
       await refresh();
-      if (!failed && !needsReview) {
-        const publishedAny = publishSelected && uploads.some(({ file, status }) =>
-          (status === "queued" || status === "failed") && !getMediaType(file).startsWith("video/"));
-        toast.success(publishedAny ? "Selected photos and GIFs are storefront-ready. Any videos remain private."
-          : "Files staged privately. Publish photos or GIFs when ready.");
-      }
+      if (!failed && !needsReview) toast.success(publishSelected && productActive ? "Media uploaded and attached to the storefront." : "Files saved as private drafts.");
+      else toast.error("Some files weren’t attached. Check the message beside each file.");
     } finally { setBusy(false); }
   }
 
   const privateRows = rows?.filter((row) => row.url.startsWith("/api/admin/")) ?? [];
   const publicRows = rows?.filter((row) => !row.url.startsWith("/api/admin/")) ?? [];
-  const hasPublicPhotos = publicRows.some((row) => row.media_type === "image" || row.media_type === "gif");
-  const publishableDrafts = privateRows.filter((row) => row.media_type === "image" || row.media_type === "gif");
+  const publishableDrafts = privateRows;
 
   async function publishExistingDrafts() {
-    if (busy || hasPublicPhotos || !publishableDrafts.length) return;
+    if (busy || !publishableDrafts.length) return;
     setBusy(true);
     let count = 0;
     try {
@@ -133,7 +128,7 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
       }
       const failed = publishableDrafts.length - count;
       if (failed) toast.warning(`${count} published; ${failed} not published. Review the remaining private drafts.`);
-      else toast.success(`${count} ${count === 1 ? "photo or GIF is" : "photos or GIFs are"} ready for the storefront.`);
+      else toast.success(`${count} ${count === 1 ? "file is" : "files are"} ready for the storefront.`);
       await refresh();
     } finally {
       setBusy(false);
@@ -154,10 +149,9 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
     const metadata = {
       alt_text: String(fields.get("alt") ?? "").trim() || null,
       color_variant: String(fields.get("color") ?? "").trim() || null,
-      thumbnail_url: String(fields.get("poster") ?? "").trim() || null,
     };
     const done = await update(panel.kind === "register" ? {
-      action: "register", url: String(fields.get("url")), media_type: String(fields.get("type")), ...metadata,
+      action: "register", url: assetUrl, media_type: assetType, ...metadata,
     } : panel.kind === "edit" ? { action: "metadata", id: panel.row.id, ...metadata }
       : { action: "delete", id: panel.row.id });
     if (done) dialog.current?.close();
@@ -169,31 +163,32 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
         <div>
           <p className="eyebrow">Product media</p>
           <h2 id={heading}>Product photos, videos &amp; GIFs</h2>
-          <p>Upload files privately first. Publish photos and GIFs from their gallery cards. To show a video on the storefront, attach a verified public video.</p>
+          <p>Choose photos, GIFs, or short videos and upload. They’ll be attached automatically. Uncheck the option below to save private drafts instead.</p>
         </div>
-        <button type="button" disabled={busy || !rows} onClick={() => void openPublished()}><Plus size={16} aria-hidden="true" /> Add published asset</button>
+        <button type="button" disabled={busy || !rows} onClick={() => void openPublished()}><Plus size={16} aria-hidden="true" /> Find previously stored files</button>
       </header>
       {error && <div role="alert" className={styles.feedback}><p>{error}</p><button type="button" onClick={() => void refresh()}>Retry</button></div>}
       {!error && rows === null && <p role="status">Loading gallery assets…</p>}
       {rows && !error && (
         <div className={styles.publication} aria-label="Gallery visibility">
           <p role="status"><strong>{publicRows.length} public</strong> · {privateRows.length} private {privateRows.length === 1 ? "draft" : "drafts"}</p>
-          {!hasPublicPhotos && publishableDrafts.length > 0 && <>
-            <p>This gallery has no public photos or GIFs. Publish existing drafts to display them on the storefront without uploading them again. Videos will stay private.</p>
-            <button type="button" className={styles.publishExisting} disabled={busy} onClick={() => void publishExistingDrafts()}>
-              {busy ? "Working…" : `Publish ${publishableDrafts.length} ${publishableDrafts.length === 1 ? "photo or GIF" : "photos / GIFs"}`}
+          {publishableDrafts.length > 0 && <>
+            <p>Publish existing drafts without uploading them again.</p>
+            <button type="button" className={styles.publishExisting} disabled={busy || !productActive} onClick={() => void publishExistingDrafts()}>
+              {busy ? "Working…" : `Publish ${publishableDrafts.length} ${publishableDrafts.length === 1 ? "draft" : "drafts"}`}
             </button>
           </>}
         </div>
       )}
       <ProductUploadField entries={uploads} onChange={setUploads} disabled={busy || !rows} />
+      {!productActive && <p>This product is hidden. Upload drafts now or make the product visible to publish.</p>}
       <label>
-        <input type="checkbox" checked={publishSelected} disabled={busy || !rows}
-          onChange={(event) => setPublishSelected(event.currentTarget.checked)} /> Publish these photos and GIFs after upload
+        <input type="checkbox" checked={publishSelected && productActive} disabled={busy || !rows || !productActive}
+          onChange={(event) => setPublishSelected(event.currentTarget.checked)} /> Show these files on the storefront
       </label>
       <div className={styles.controls}>
         <button type="button" disabled={busy || !rows || !uploads.some(({ status }) => status === "queued" || status === "failed")}
-          onClick={() => void uploadBatch()}>{publishSelected ? "Upload and publish photos and GIFs" : "Upload private drafts"}</button>
+          onClick={() => void uploadBatch()}>{publishSelected && productActive ? "Upload to storefront" : "Upload private drafts"}</button>
         {uploads.length > 0 && <button type="button" disabled={busy}
           onClick={() => setUploads((entries) => entries.filter(({ status }) => status === "queued" || status === "failed"))}>Clear processed files</button>}
       </div>
@@ -210,8 +205,8 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
         >
           <div className={styles.preview}>
             {row.media_type === "video" ? (row.thumbnail_url ? <img src={row.thumbnail_url} alt={row.alt_text ?? ""} loading="lazy" />
-              : <video src={row.url} controls preload="none" aria-label={row.alt_text ?? "Product video preview"} />)
-              : <img src={row.url} alt={row.alt_text ?? ""} loading="lazy" />}
+              : <video src={row.url.startsWith("/media/product-assets/") ? `${api}/${row.id}/file` : row.url} controls preload="metadata" aria-label={row.alt_text ?? "Product video preview"} />)
+              : <img src={row.url.startsWith("/media/product-assets/") ? `${api}/${row.id}/file` : row.url} alt={row.alt_text ?? ""} loading="lazy" />}
           </div>
           <div className={styles.meta}>
             <span>{row.media_type === "video" ? <Film size={14} aria-hidden="true" /> : <ImageIcon size={14} aria-hidden="true" />} {row.media_type}</span>
@@ -224,8 +219,8 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
             <button type="button" disabled={busy || index === 0} aria-label={`Move asset ${index + 1} up`} onClick={() => void reorder(index, index - 1)}><ArrowUp size={15} /></button>
             <button type="button" disabled={busy || index === rows.length - 1} aria-label={`Move asset ${index + 1} down`} onClick={() => void reorder(index, index + 1)}><ArrowDown size={15} /></button>
             <span draggable={!busy} onDragStart={(event) => { setDragId(row.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", row.id); }} onDragEnd={() => setDragId(null)} className={styles.grip} aria-hidden="true">Drag</span>
-            {row.url.startsWith("/api/admin/") && row.media_type !== "video" &&
-              <button type="button" disabled={busy} onClick={() => void update({ action: "publish_draft", id: row.id })}>Publish to storefront</button>}
+            {row.url.startsWith("/api/admin/") &&
+              <button type="button" disabled={busy || !productActive} onClick={() => void update({ action: "publish_draft", id: row.id })}>Publish to storefront</button>}
             <button type="button" disabled={busy || row.is_primary} onClick={() => void update({ action: "primary", id: row.id })}>Set primary</button>
             <button type="button" disabled={busy} onClick={() => setPanel({ kind: "edit", row })}>Edit</button>
             <button type="button" disabled={busy} onClick={() => setPanel({ kind: "delete", row })}>Remove</button>
@@ -237,7 +232,7 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
         <LiquidMaterial show={Boolean(panel)} radius={14} />
         {panel && <form onSubmit={(event) => void submit(event)}>
           <header className={styles.heading}>
-            <h3 id={dialogHeading}>{panel.kind === "register" ? "Add published asset" : panel.kind === "edit" ? "Edit media details" : "Remove asset?"}</h3>
+            <h3 id={dialogHeading}>{panel.kind === "register" ? "Find previously stored files" : panel.kind === "edit" ? "Edit media details" : "Remove asset?"}</h3>
             <button type="button" aria-label="Close" disabled={busy} onClick={() => dialog.current?.close()}><X size={18} /></button>
           </header>
           {panel.kind === "delete" ? <p>This removes the gallery entry but keeps the underlying file in storage.</p>
@@ -248,14 +243,11 @@ export function ProductGalleryManager({ productId, colorways }: Props) {
                   const asset = published.find(({ url }) => url === event.target.value);
                   if (asset) { setAssetUrl(asset.url); setAssetType(asset.type); }
                 }}><option value="">Choose a published file</option>{published.map(({ name, url }) => <option key={url} value={url}>{name}</option>)}</select></label>}
-                <label>Published R2 URL<input name="url" type="url" maxLength={2048} required value={assetUrl} onChange={(event) => setAssetUrl(event.target.value)} /></label>
-                <label>Media type<select name="type" value={assetType} onChange={(event) => setAssetType(event.target.value as PublishedAsset["type"])}><option value="image">Image</option><option value="video">Video</option><option value="gif">GIF</option></select></label>
               </>}
               <label>Alternative text<input name="alt" maxLength={500} defaultValue={panel.kind === "edit" ? panel.row.alt_text ?? "" : ""} /></label>
               <label>Colorway<input name="color" list={colors} maxLength={100} defaultValue={panel.kind === "edit" ? panel.row.color_variant ?? "" : ""} /></label>
-              <label>Published poster URL for video<input name="poster" type="url" maxLength={2048} defaultValue={panel.kind === "edit" ? panel.row.thumbnail_url ?? "" : ""} /></label>
             </>}
-          <footer><button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button><button type="submit" disabled={busy}>{busy ? "Working…" : panel.kind === "delete" ? "Remove asset" : "Save asset"}</button></footer>
+          <footer><button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button><button type="submit" disabled={busy || (panel.kind === "register" && !assetUrl)}>{busy ? "Working…" : panel.kind === "delete" ? "Remove asset" : "Save asset"}</button></footer>
         </form>}
       </dialog>
     </section>

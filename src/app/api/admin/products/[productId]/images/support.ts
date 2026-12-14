@@ -28,9 +28,9 @@ export async function authorizeMedia(productId: string, request?: Request) {
   }
   if (!productIdSchema.safeParse(productId).success) throw new MediaError("Invalid product.", 400);
   const db = getDatabase();
-  const [product] = await db`SELECT name FROM products WHERE id = ${productId}`;
+  const [product] = await db`SELECT name, is_active FROM products WHERE id = ${productId}`;
   if (!product) throw new MediaError("Product not found.", 404);
-  return { actorId: actor.id, name: String(product.name), db };
+  return { actorId: actor.id, name: String(product.name), isActive: Number(product.is_active) === 1, db };
 }
 
 export async function logProductMedia(
