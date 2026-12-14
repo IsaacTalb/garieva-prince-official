@@ -20,8 +20,9 @@ export async function publishProductImageDraft(productId: string, imageId: strin
   if (publishedProductKey(record.url, process.env.R2_PUBLIC_BASE_URL, productId)) return getProductImageById(productId, imageId);
   const formats = { "image/jpeg": ["jpg", "image"], "image/png": ["png", "image"], "image/webp": ["webp", "image"],
     "image/gif": ["gif", "gif"], "video/mp4": ["mp4", "video"], "video/webm": ["webm", "video"] } as const;
-  if (!isAssetMime(record.content_type)) throw new MediaError("This private file format is not supported.", 415);
-  const [extension, type] = formats[record.content_type];
+  const mime = typeof record.content_type === "string" ? record.content_type : undefined;
+  if (!isAssetMime(mime)) throw new MediaError("This private file format is not supported.", 415);
+  const [extension, type] = formats[mime];
   const originalKey = `cms-product-private/${productId}/${imageId}.${extension}`;
   if (record.url !== draft || record.object_key !== originalKey || record.media_type !== type) {
     throw new MediaError("Private gallery file not found.", 404);
@@ -30,7 +31,7 @@ export async function publishProductImageDraft(productId: string, imageId: strin
   let bytes: Uint8Array;
   try {
     const source = await getR2().send(new GetObjectCommand({ Bucket: getPrivateR2BucketName(), Key: originalKey }));
-    if (!source.Body || source.ContentType !== record.content_type || !source.ContentLength
+    if (!source.Body || source.ContentType !== mime || !source.ContentLength
       || source.ContentLength !== Number(record.byte_length) || source.ContentLength > maxProductAssetBytes) {
       throw new Error("Private file metadata mismatch");
     }
@@ -38,7 +39,7 @@ export async function publishProductImageDraft(productId: string, imageId: strin
     bytes = await limitedBytes(body, maxProductAssetBytes);
     if (bytes.byteLength !== source.ContentLength) throw new Error("Private file size mismatch");
   } catch { throw new MediaError("Could not read the original draft from private storage. It was not changed.", 503); }
-  const media = await prepareProductMedia(productId, imageId, bytes, record.content_type);
+  const media = await prepareProductMedia(productId, imageId, bytes, mime);
 
   await db.batch([
     {
