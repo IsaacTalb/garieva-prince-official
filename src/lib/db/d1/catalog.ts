@@ -70,6 +70,7 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
         id: string;
         size: string | null;
         colorName: string | null;
+        colorHex: string | null;
         stock: number;
         price: number;
       }[];
@@ -79,7 +80,7 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
   const db = getDatabase();
   const rows = await db`
     SELECT p.id, p.name, p.slug, COALESCE(p.description, '') AS description,
-           p.stock, p.price, v.id AS variant_id, v.size, v.color_name, v.stock AS variant_stock, COALESCE(v.price,p.price) AS variant_price
+           p.stock, p.price, v.id AS variant_id, v.size, v.color_name, v.color_hex, v.stock AS variant_stock, COALESCE(v.price,p.price) AS variant_price
     FROM products p
     LEFT JOIN product_variants v ON v.product_id = p.id AND v.is_active = 1
     WHERE p.is_active = 1 AND p.slug = ${slug}
@@ -102,6 +103,7 @@ export async function getPublishedProductDetailsBySlug(slug: string): Promise<
         id: String(variant.variant_id),
         size: variant.size == null ? null : String(variant.size),
         colorName: variant.color_name == null ? null : String(variant.color_name),
+        colorHex: variant.color_hex == null ? null : String(variant.color_hex),
         stock: Number(variant.variant_stock),
         price: Number(variant.variant_price),
       })),

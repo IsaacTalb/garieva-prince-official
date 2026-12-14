@@ -1,7 +1,10 @@
 "use client";
 
+import { notifyAdminError, reportAdminResult } from "@/components/admin/report-admin-result";
+
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { Dialog } from "@/components/ui/interactive";
 
 type DocumentInfo = {
   id: string;
@@ -26,6 +29,7 @@ export function DeliveryChallanAdmin({
   const [courierValue, setCourierValue] = useState(courier ?? "");
   const [trackingValue, setTrackingValue] = useState(trackingNumber ?? "");
   const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [message, setMessage] = useState("");
 
   async function upload(event: FormEvent<HTMLFormElement>) {
@@ -35,7 +39,7 @@ export function DeliveryChallanAdmin({
     const file =
       fileInput instanceof HTMLInputElement ? fileInput.files?.[0] : undefined;
     if (!file) {
-      setMessage("Choose a PDF, JPEG, PNG, or WebP delivery document.");
+      setMessage(notifyAdminError("Choose a PDF, JPEG, PNG, or WebP delivery document."));
       return;
     }
 
@@ -50,30 +54,21 @@ export function DeliveryChallanAdmin({
         `/api/admin/orders/${encodeURIComponent(orderId)}/delivery-challan`,
         { method: "POST", body: data },
       );
-      const result = (await response.json()) as {
-        error?: string;
-        cleanupWarning?: boolean;
-      };
-      if (!response.ok) {
-        setMessage(result.error ?? "The delivery document could not be uploaded.");
-        return;
-      }
-      setMessage(
-        result.cleanupWarning
-          ? "Challan saved, but an older private file could not be removed from R2."
-          : "Delivery challan saved and order marked shipped.",
-      );
+      const result = await reportAdminResult(response, "The delivery document could not be uploaded.");
+      setMessage(result.message);
+      if (!result.success) return;
       form.reset();
       router.refresh();
     } catch {
-      setMessage("The delivery document could not be uploaded. Please try again.");
+      setMessage(notifyAdminError("The delivery document could not be uploaded. Please try again."));
     } finally {
       setBusy(false);
     }
   }
 
   async function remove() {
-    if (!document || !window.confirm("Remove the current delivery challan?")) return;
+    if (!document || busy) return;
+    setConfirmRemove(false);
     setBusy(true);
     setMessage("");
     try {
@@ -85,22 +80,12 @@ export function DeliveryChallanAdmin({
           body: JSON.stringify({ documentId: document.id }),
         },
       );
-      const result = (await response.json()) as {
-        error?: string;
-        cleanupWarning?: boolean;
-      };
-      if (!response.ok) {
-        setMessage(result.error ?? "The delivery challan could not be removed.");
-        return;
-      }
-      setMessage(
-        result.cleanupWarning
-          ? "Challan removed from the order, but its private R2 object could not be deleted."
-          : "Delivery challan removed.",
-      );
+      const result = await reportAdminResult(response, "The delivery challan could not be removed.");
+      setMessage(result.message);
+      if (!result.success) return;
       router.refresh();
     } catch {
-      setMessage("The delivery challan could not be removed.");
+      setMessage(notifyAdminError("The delivery challan could not be removed."));
     } finally {
       setBusy(false);
     }
@@ -109,6 +94,13 @@ export function DeliveryChallanAdmin({
   return (
     <section className="content-card delivery-challan-admin">
       <h2>Delivery challan</h2>
+      <Dialog open={confirmRemove} onClose={() => setConfirmRemove(false)} title="Remove delivery challan?">
+        <p>This removes the current document from the order.</p>
+        <div className="form-actions">
+          <button type="button" className="outline-button" onClick={() => setConfirmRemove(false)}>Keep document</button>
+          <button type="button" className="primary-link" onClick={() => void remove()}>Remove challan</button>
+        </div>
+      </Dialog>
       {document ? (
         <div className="delivery-challan-current">
           <p>
@@ -126,7 +118,7 @@ export function DeliveryChallanAdmin({
             <button
               className="outline-button"
               disabled={busy}
-              onClick={() => void remove()}
+              onClick={() => setConfirmRemove(true)}
               type="button"
             >
               Remove challan

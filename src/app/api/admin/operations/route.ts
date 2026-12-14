@@ -1,3 +1,4 @@
+import { adminError, adminMutation } from "@/lib/admin/api-response";
 import { z } from "zod";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   try {
     const admin = await requireAdmin();
     const parsed = operation.safeParse(await request.json().catch(() => null));
-    if (!parsed.success) return Response.json({ error: "Check the submitted details." }, { status: 400 });
+    if (!parsed.success) return adminError("Check the submitted details.", 400);
 
     const db = getDatabase();
     const input = parsed.data;
@@ -37,7 +38,11 @@ export async function POST(request: Request) {
           params: [crypto.randomUUID(), admin.id, JSON.stringify({ name: input.name, slug: input.slug }), categoryId],
         },
       ]);
-      if (!created) return Response.json({ error: "That category slug already exists." }, { status: 409 });
+      if (!created) return adminError("That category slug already exists.", 409);
+      return adminMutation({
+        admin_user_id: admin.id, action: "created", entity_type: "category", entity_id: categoryId,
+        summary: "Created a catalog category.",
+      }, "Category created.", { id: categoryId });
     } else {
       // The table comes exclusively from the validated action, never from client-supplied SQL.
       const table = input.action === "product_stock" ? "products" : "product_variants";
@@ -52,13 +57,17 @@ export async function POST(request: Request) {
         },
         { query: `UPDATE ${table} SET stock = ? WHERE id = ?`, params: [input.stock, input.id] },
       ]);
-      if (!updated) return Response.json({ error: "That stock record was not found." }, { status: 404 });
+      if (!updated) return adminError("That stock record was not found.", 404);
     }
 
-    return Response.json({ success: true });
+    return adminMutation({
+      admin_user_id: admin.id, action: "updated",
+      entity_type: input.action === "product_stock" ? "product" : "variant",
+      entity_id: input.id, summary: "Updated catalog stock.",
+    }, "Stock updated.", { id: input.id });
   } catch (error) {
-    if (error instanceof AccessError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof AccessError) return adminError(error.message, error.status);
     console.error("Admin operation failed.");
-    return Response.json({ error: "The change could not be saved." }, { status: 500 });
+    return adminError("The change could not be saved.", 500);
   }
 }

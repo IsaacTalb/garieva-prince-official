@@ -1,3 +1,4 @@
+import { adminError, adminMutation } from "@/lib/admin/api-response";
 import { z } from "zod";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
@@ -19,12 +20,12 @@ export async function POST(request: Request) {
     try {
       body = await request.json();
     } catch {
-      return Response.json({ error: "Invalid request." }, { status: 400 });
+      return adminError("Invalid request.", 400);
     }
 
     const parsed = issueClaimCodeSchema.safeParse(body);
     if (!parsed.success) {
-      return Response.json({ error: "Invalid order or item." }, { status: 400 });
+      return adminError("Invalid order or item.", 400);
     }
 
     const db = getDatabase();
@@ -50,10 +51,7 @@ export async function POST(request: Request) {
       LIMIT 1
     `;
     if (!orderItem) {
-      return Response.json(
-        { error: "No approved order allocation exists for that item." },
-        { status: 409 },
-      );
+      return adminError("No approved order allocation exists for that item.", 409);
     }
 
     const claim = await generateClaimCode(
@@ -78,18 +76,15 @@ export async function POST(request: Request) {
       throw error;
     }
 
-    return Response.json({ success: true });
+    return adminMutation({
+      admin_user_id: admin.id, action: "created", entity_type: "ownership_claim", entity_id: claim.id,
+      summary: "Issued an ownership claim code.",
+    }, "Ownership claim created.");
   } catch (error) {
     if (error instanceof AccessError) {
-      return Response.json(
-        { error: "Administrator access is required." },
-        { status: error.status },
-      );
+      return adminError("Administrator access is required.", error.status);
     }
     console.error("Could not issue ownership claim code.");
-    return Response.json(
-      { error: "The ownership code could not be issued. Please try again." },
-      { status: 500 },
-    );
+    return adminError("The ownership code could not be issued. Please try again.", 500);
   }
 }

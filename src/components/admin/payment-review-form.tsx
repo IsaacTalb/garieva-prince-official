@@ -1,5 +1,7 @@
 "use client";
 
+import { notifyAdminError, reportAdminResult } from "@/components/admin/report-admin-result";
+
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
@@ -24,14 +26,11 @@ export function PaymentReviewForm({ orderId, amount, note, pending, emailState }
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId, action, ...details }),
       });
-      const result = await response.json();
-      setMessage(!response.ok ? result.error : result.email === "failed"
-        ? "Payment saved. Email delivery failed and can be retried."
-        : result.email === "unchanged" ? "The email is already sent or being processed."
-          : "Saved.");
+      const result = await reportAdminResult(response, "Could not verify the result. Reload this order before retrying.");
+      setMessage(result.message);
       router.refresh();
     } catch {
-      setMessage("Could not verify the result. Reload this order before retrying.");
+      setMessage(notifyAdminError("Could not verify the result. Reload this order before retrying."));
     } finally {
       setBusy(false);
     }

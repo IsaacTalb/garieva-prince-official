@@ -1,5 +1,7 @@
 "use client";
 
+import { notifyAdminError, reportAdminResult } from "@/components/admin/report-admin-result";
+
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { homepageCoverSchema, type HomepageCoverSettings } from "@/schemas/homepage-cover";
@@ -20,7 +22,7 @@ export function HomepageCoverForm({ initialSettings, available = true }: { initi
           : { mode },
     );
     if (!parsed.success) {
-      setMessage("Enter a valid launch time or a public HTTPS URL with a supported file extension.");
+      setMessage(notifyAdminError("Enter a valid launch time or a public HTTPS URL with a supported file extension."));
       return;
     }
 
@@ -32,10 +34,10 @@ export function HomepageCoverForm({ initialSettings, available = true }: { initi
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed.data),
       });
-      const result = await response.json();
-      setMessage(response.ok ? "Homepage cover published." : result.error ?? "The cover could not be saved.");
+      const result = await reportAdminResult(response, "The cover could not be saved.");
+      setMessage(result.message);
     } catch {
-      setMessage("The cover could not be saved. Please try again.");
+      setMessage(notifyAdminError("The cover could not be saved. Please try again."));
     } finally {
       setBusy(false);
     }

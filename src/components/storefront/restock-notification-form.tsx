@@ -14,11 +14,13 @@ export function RestockNotificationForm({
   productStock,
   variants,
   signedIn,
+  compact = false,
 }: {
   productId: string;
   productStock: number;
   variants: ProductVariant[];
   signedIn: boolean;
+  compact?: boolean;
 }) {
   const [variantId, setVariantId] = useState(variants[0]?.id ?? "");
   const [email, setEmail] = useState("");
@@ -60,8 +62,8 @@ export function RestockNotificationForm({
   }
 
   return (
-    <div className="content-card" aria-live="polite">
-      {variants.length > 0 && (
+    <div className={compact ? undefined : "content-card"} aria-live="polite">
+      {!compact && variants.length > 0 && (
         <label>
           Size and colour
           <select
@@ -85,7 +87,7 @@ export function RestockNotificationForm({
         <p>This option is currently available.</p>
       ) : (
         <form onSubmit={subscribe}>
-          <p>Out of stock? We can let you know when this piece returns.</p>
+          {!compact && <p>Out of stock? We can let you know when this piece returns.</p>}
           {!signedIn && (
             <label>
               Email address
@@ -99,7 +101,7 @@ export function RestockNotificationForm({
               />
             </label>
           )}
-          {signedIn && <p>We&apos;ll email the verified address on your account.</p>}
+          {signedIn && !compact && <p>We&apos;ll email the verified address on your account.</p>}
           <button className="primary-link" type="submit" disabled={busy}>
             {busy ? "Saving..." : "Notify me"}
           </button>

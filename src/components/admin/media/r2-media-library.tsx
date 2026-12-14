@@ -1,4 +1,6 @@
 "use client";
+
+import { notifyAdminError, reportAdminResult } from "@/components/admin/report-admin-result";
 import { useState, type FormEvent } from "react";
 export function R2MediaLibrary({ productId }: { productId: string }) {
  const [busy, setBusy] = useState(false);
@@ -7,13 +9,13 @@ export function R2MediaLibrary({ productId }: { productId: string }) {
   event.preventDefault();
   const file = new FormData(event.currentTarget).get("image");
   if (!(file instanceof File) || !file.size) return;
-  if (file.size > 5 * 1024 * 1024) { setMessage("Maximum size is 5 MiB."); return; }
+  if (file.size > 5 * 1024 * 1024) { setMessage(notifyAdminError("Maximum size is 5 MiB.")); return; }
   setBusy(true); setMessage("Uploading to private staging?");
   try {
    const response = await fetch(`/api/admin/product-media/stage?productId=${encodeURIComponent(productId)}`, { method: "POST", headers: { "Content-Type": file.type }, body: file });
-   const result = await response.json();
-   setMessage(response.ok ? "Stored privately. Not published. Publication and media review are not yet available." : result.error || "Upload failed.");
-  } catch { setMessage("Upload interrupted. Check staging records before retrying."); }
+   const result = await reportAdminResult(response, "Upload failed.");
+   setMessage(result.message);
+  } catch { setMessage(notifyAdminError("Upload interrupted. Check staging records before retrying.")); }
   finally { setBusy(false); }
  }
  return <section aria-labelledby="media-staging-title"><h2 id="media-staging-title">Private media staging</h2>

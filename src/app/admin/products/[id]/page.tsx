@@ -1,4 +1,5 @@
 import { MediaMetadataEditor } from "@/components/admin/media/media-metadata-editor";
+import { ProductGalleryManager } from "@/components/admin/media/product-gallery-manager";
 import { R2MediaLibrary } from "@/components/admin/media/r2-media-library";
 import { notFound } from "next/navigation";
 import { CatalogEditor } from "@/components/admin/catalog-editor";
@@ -13,6 +14,9 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   const record = id === "new" ? undefined : (await db`SELECT * FROM products WHERE id = ${id}`)[0];
   if (id !== "new" && !record) notFound();
   const media = record ? await db`SELECT id, alt_text, position FROM product_media WHERE product_id=${id} ORDER BY COALESCE(position,0),id` : [];
+  const colorways = record ? (await db`SELECT DISTINCT color_name FROM product_variants
+    WHERE product_id=${id} AND color_name IS NOT NULL AND TRIM(color_name) <> '' ORDER BY color_name`
+  ).map((row) => String(row.color_name)) : [];
   return (
     <>
       <PageIntro eyebrow="Catalog" title={record ? "Edit product" : "Create product"}>
@@ -22,6 +26,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         <CatalogEditor action="product" record={record} open />
         {record && (
           <>
+            <ProductGalleryManager productId={id} colorways={colorways} />
             <R2MediaLibrary productId={id} />
             <MediaMetadataEditor
               productId={id}

@@ -1,3 +1,4 @@
+import { adminError, adminMutation } from "@/lib/admin/api-response";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
 import { catalogAdminInput, saveCatalogOperation } from "@/lib/admin/catalog-management";
@@ -6,15 +7,18 @@ export async function POST(request: Request) {
   try {
     const actor = await requireAdmin();
     const parsed = catalogAdminInput.safeParse(await request.json().catch(() => null));
-    if (!parsed.success) return Response.json({ error: "Review the submitted fields." }, { status: 400 });
+    if (!parsed.success) return adminError("Review the submitted fields.", 400);
     const db = getDatabase();
 
     if (parsed.data.action === "grant_role" || parsed.data.action === "revoke_role") {
       const [operator] = await db`SELECT 1 FROM admins WHERE user_id = ${actor.id} AND role = 'super_admin'`;
-      if (!operator) return Response.json({ error: "Super admin access is required." }, { status: 403 });
+      if (!operator) return adminError("Super admin access is required.", 403);
     }
 
-    if (!(await saveCatalogOperation(db, actor.id, parsed.data))) {
+    const input = parsed.data;
+    const newId = crypto.randomUUID();
+    const recordId = "id" in input && input.id ? input.id : newId;
+    if (!(await saveCatalogOperation(db, actor.id, input, newId))) {
       const error = (() => {
         switch (parsed.data.action) {
           case "campaign":
@@ -36,15 +40,29 @@ export async function POST(request: Request) {
             return "Only another admin or manager role can be revoked.";
         }
       })();
-      return Response.json({ error }, { status: 409 });
+      return adminError(error, 409);
     }
-    return Response.json({ success: true });
+    const action = input.action === "delete_variant" || input.action === "revoke_role" ||
+      (input.action === "assignment" && input.remove) ? "deleted" :
+      input.action === "grant_role" || input.action === "assignment" ||
+      (["campaign", "product", "variant"].includes(input.action) && !("id" in input && input.id))
+        ? "created" : "updated";
+    const entity = input.action === "campaign" ? (input.table === "drops" ? "drop" : "collection") :
+      input.action === "revoke_role" || input.action === "grant_role" ? "admin_role" :
+      input.action === "delete_variant" ? "variant" : input.action;
+    const entityId = input.action === "assignment" ? `${recordId}:${input.productId}` : recordId;
+    const label = entity.replaceAll("_", " ");
+    const message = `${label.charAt(0).toUpperCase()}${label.slice(1)} ${action}.`;
+    return adminMutation({
+      admin_user_id: actor.id, action, entity_type: entity, entity_id: entityId,
+      summary: message,
+    }, message, { id: recordId });
   } catch (error) {
-    if (error instanceof AccessError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof AccessError) return adminError(error.message, error.status);
     if (error instanceof Error && /UNIQUE constraint failed/.test(error.message)) {
-      return Response.json({ error: "That code or slug already exists." }, { status: 409 });
+      return adminError("That code or slug already exists.", 409);
     }
     console.error("Catalog administration failed.");
-    return Response.json({ error: "Could not save this change." }, { status: 500 });
+    return adminError("Could not save this change.", 500);
   }
 }

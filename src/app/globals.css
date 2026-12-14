@@ -1062,3 +1062,24 @@ textarea[aria-invalid="true"] {
  .storefront-nav,.liquid-glass,.admin-sidebar,.admin-topbar,.mobile-navigation,.search-form,.search-dialog,.shop-dropdown { background: white; -webkit-backdrop-filter: none; backdrop-filter: none; }
  .hero-collection-link { background: #18181c; }
 }
+
+/* Admin CMS activity feed. */
+.cms-activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.cms-activity-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .875rem;
+  padding: .875rem 0;
+  border-block-end: 1px solid #ddd;
+}
+.cms-activity-list p { margin: 0; overflow-wrap: anywhere; }
+.cms-activity-list small, .cms-activity-list time { color: #525252; }
+@media (max-width: 480px) {
+  .cms-activity-list li { grid-template-columns: auto minmax(0, 1fr); }
+  .cms-activity-list time { grid-column: 2; }
+}

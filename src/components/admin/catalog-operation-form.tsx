@@ -1,5 +1,7 @@
 "use client";
 
+import { notifyAdminError, reportAdminResult } from "@/components/admin/report-admin-result";
+
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
@@ -27,19 +29,14 @@ export function CatalogOperationForm(props: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const result: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        const error = result && typeof result === "object" && "error" in result && typeof result.error === "string"
-          ? result.error : "Could not save.";
-        setMessage(error);
-        setMessageIsError(true);
-        return;
-      }
+      const result = await reportAdminResult(response, "Could not save.");
+      setMessage(result.message);
+      setMessageIsError(!result.success);
+      if (!result.success) return;
       if (props.action === "create_category") element.reset();
-      setMessage("Saved.");
       router.refresh();
     } catch {
-      setMessage("Could not save. Please try again.");
+      setMessage(notifyAdminError("Could not save. Please try again."));
       setMessageIsError(true);
     } finally {
       setPending(false);

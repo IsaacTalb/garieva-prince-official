@@ -1,3 +1,4 @@
+import { adminError, adminMutation } from "@/lib/admin/api-response";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
@@ -5,8 +6,13 @@ import { getR2, getR2Configuration } from "@/lib/r2/client";
 import { stageProductImage } from "@/lib/admin/media-staging";
 export async function POST(request: Request) {
  try {
-  return await stageProductImage(request, {
-   authorize: requireAdmin,
+  let actorId = "";
+  const response = await stageProductImage(request, {
+   authorize: async () => {
+    const actor = await requireAdmin();
+    actorId = actor.id;
+    return actor;
+   },
    reserve: async r => {
     const [changes] = await getDatabase().batch([{ query: `INSERT INTO product_media_staging (id,product_id,actor_user_id,object_key,content_type,byte_length,state)
       SELECT ?,?,?,?,?,?,'reserved' WHERE EXISTS (SELECT 1 FROM products WHERE id=?)
@@ -18,7 +24,15 @@ export async function POST(request: Request) {
    put: async (key, type, bytes) => { await getR2().send(new PutObjectCommand({ Bucket: getR2Configuration().R2_PRIVATE_BUCKET_NAME, Key: key, ContentType: type, Body: bytes, CacheControl: "private, no-store" })); },
    mark: async (id, state) => { await getDatabase()`UPDATE product_media_staging SET state=${state} WHERE id=${id}`; },
   });
+  const result = await response.json() as { error?: string; id?: string; state?: string; published?: boolean };
+  if (!response.ok || !result.id) return adminError(result.error ?? "Media staging unavailable.", response.ok ? 503 : response.status);
+  return adminMutation({
+    admin_user_id: actorId, action: "created", entity_type: "product_media_staging", entity_id: result.id,
+    summary: "Staged a product image privately.",
+  }, "Private product media created. Not published.", {
+    id: result.id, state: result.state, published: result.published,
+  }, response.status);
  } catch (error) {
-  return Response.json({ error: error instanceof AccessError ? "Admin access required" : "Media staging unavailable" }, { status: error instanceof AccessError ? error.status : 503, headers: { "Cache-Control": "no-store" } });
+  return adminError(error instanceof AccessError ? error.message : "Media staging unavailable.", error instanceof AccessError ? error.status : 503);
  }
 }

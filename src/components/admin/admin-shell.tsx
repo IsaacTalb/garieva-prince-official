@@ -2,8 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Toaster } from "sonner";
+import { LiquidMaterial, glassHostClass } from "@/components/ui/liquid-material";
 import {
+  Activity,
   ArrowUpRight,
+  Bell,
+  Image,
   Boxes,
   CreditCard,
   Layers,
@@ -41,6 +46,7 @@ const groups = [
     title: "Sales & clients",
     items: [
       { title: "Orders", href: "/admin/orders", icon: ShoppingBag },
+      { title: "Restock", href: "/admin/restock", icon: Bell },
       { title: "Payments", href: "/admin/payments", icon: CreditCard },
       { title: "Customers", href: "/admin/customers", icon: Users },
       { title: "Users", href: "/admin/users", icon: UserRound },
@@ -52,6 +58,8 @@ const groups = [
     items: [
       { title: "NFC inventory", href: "/admin/nfc", icon: Nfc },
       { title: "Website settings", href: "/admin/settings", icon: Settings },
+      { title: "Homepage content", href: "/admin/homepage-content", icon: Image },
+      { title: "Activity", href: "/admin/activity", icon: Activity },
       { title: "Admins", href: "/admin/admins", icon: Shield },
     ],
   },
@@ -61,6 +69,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [search, setSearch] = useState("");
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   // Handle window resize for responsive sidebar
   useEffect(() => {
@@ -116,7 +125,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="admin-shell">
-      <aside className={`admin-sidebar ${isCollapsed ? 'collapsed' : ''}`} aria-label="Admin workspace">
+      <aside className={`admin-sidebar ${isCollapsed ? 'collapsed' : ''} ${glassHostClass}`} data-gp-glass="panel" aria-label="Admin workspace">
+        <LiquidMaterial radius={0} viewport="desktop" />
         <Link className="admin-sidebar-brand" href="/admin">
           <span className="admin-brand-mark">GP</span>
           <span className="admin-brand-copy"><strong>GARIEVA PRINCE</strong><small>CONTROL ROOM</small></span>
@@ -147,9 +157,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </aside>
       <div className="admin-main">
         <header className="admin-topbar">
-          <details className="admin-mobile-nav">
+          <details className="admin-mobile-nav" onToggle={(event) => setMobileOpen(event.currentTarget.open)}>
             <summary aria-label="Open administration menu"><Menu size={19} /></summary>
-            <div className="admin-mobile-panel">
+            <div className={`admin-mobile-panel ${glassHostClass}`} data-gp-glass="panel">
+              <LiquidMaterial show={mobileOpen} radius={18} />
               <Link className="admin-mobile-brand" href="/admin">GP <span>Admin</span></Link>
               <label className="admin-sidebar-search">
                 <Search size={16} aria-hidden="true" />
@@ -185,6 +196,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         {children}
+        <Toaster position="bottom-right" richColors closeButton />
       </div>
     </div>
   );

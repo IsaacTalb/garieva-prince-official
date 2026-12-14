@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { LiquidMaterial, glassHostClass, glassWordmarkClass } from "@/components/ui/liquid-material";
 
 const links = [
   { href: "/products", label: "SHOP" },
@@ -13,9 +14,11 @@ export function SiteHeader() {
   const pathname = usePathname();
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return null;
 
+  const overHero = pathname === "/";
   return (
-    <header className={pathname === "/" ? "site-header header-over-hero" : "site-header"}>
-      <nav className="header-glass storefront-nav" aria-label="Main navigation">
+    <header className={overHero ? "site-header header-over-hero" : "site-header"}>
+      <nav className={`header-glass storefront-nav ${glassHostClass}`} data-gp-glass={overHero ? "dark" : "light"} aria-label="Main navigation">
+        <LiquidMaterial tone={overHero ? "dark" : "light"} radius={24} />
         <div className="storefront-nav-links">
           {links.map(({ href, label }) => (
             <Link key={href} href={href}
@@ -24,7 +27,7 @@ export function SiteHeader() {
             </Link>
           ))}
         </div>
-        <Link href="/" className="wordmark header-wordmark" aria-label="Garieva Prince home">
+        <Link href="/" className={`wordmark header-wordmark ${glassWordmarkClass}`} aria-label="Garieva Prince home">
           GARIEVA PRINCE
         </Link>
         <div className="header-actions">

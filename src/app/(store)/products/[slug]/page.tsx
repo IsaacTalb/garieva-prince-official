@@ -1,76 +1,60 @@
-import { Suspense } from "react";
-import { AddToCart } from "@/components/checkout/add-to-cart";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ShoppingBag } from "lucide-react";
-import { RestockNotificationForm } from "@/components/storefront/restock-notification-form";
+import { ProductDetail } from "@/components/storefront/product-detail";
+import { publicProductAssetUrl, publicProductGallery, type DetailMedia } from "@/components/storefront/product-detail-data";
 import { getPublishedProductDetailsBySlug } from "@/lib/db/d1/catalog";
+import { getProductImages } from "@/lib/db/d1/product_images";
 import { getCurrentUser } from "@/lib/auth/session";
 import { slugSchema } from "@/schemas/catalog";
 
 export const dynamic = "force-dynamic";
+
+function isMissingGalleryTable(error: unknown): boolean {
+  for (let cause: unknown = error; cause instanceof Error; cause = cause.cause) {
+    if (/no such table:\s*(?:main\.)?product_images\b/i.test(cause.message)) return true;
+  }
+  return false;
+}
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   if (!slugSchema.safeParse(slug).success) notFound();
   const product = await getPublishedProductDetailsBySlug(slug);
   if (!product) notFound();
+  const canSubscribe = product.variants.length
+    ? product.variants.some((variant) => variant.stock <= 0)
+    : product.stock <= 0;
+
+  const [assets, user] = await Promise.all([
+    getProductImages(product.id).catch((error: unknown) => {
+      if (!isMissingGalleryTable(error)) throw error;
+      return [];
+    }),
+    canSubscribe ? getCurrentUser() : null,
+  ]);
+
+  const publicBase = process.env.R2_PUBLIC_BASE_URL;
+  const gallery = publicProductGallery(assets, publicBase);
+  const fallbackUrl = publicProductAssetUrl(product.image_url, publicBase);
+  const fallback: DetailMedia | null = fallbackUrl ? {
+    id: "legacy-cover",
+    url: fallbackUrl,
+    thumbnail_url: null,
+    alt_text: product.image_alt,
+    media_type: "image",
+    color_variant: null,
+  } : null;
+
   return (
     <section className="page-content">
       <Link className="text-link" href="/products">← Back to shop</Link>
-      <div className="product-detail" style={{ marginTop: 32 }}>
-        <div>
-          {product.image_url ? (
-            <Image
-              className="product-image"
-              src={product.image_url}
-              alt={product.image_alt ?? product.name}
-              fetchPriority="high"
-              loading="eager"
-              width={640}
-              height={640}
-              unoptimized
-            />
-          ) : (
-            <div className="product-image-missing">
-              <ShoppingBag size={64} strokeWidth={1} />
-              <span>Product photography is coming.</span>
-            </div>
-          )}
-        </div>
-        <div>
-          <p className="eyebrow">Garieva Prince</p>
-          <h1>{product.name}</h1>
-          <p>{product.description}</p>
-          <AddToCart id={product.id} name={product.name} stock={product.stock} price={product.price} variants={product.variants} />
-          {product.variants.length === 0 && product.stock > 0 ? (
-            <div className="content-card"><p>This option is currently available.</p></div>
-          ) : (
-            <Suspense fallback={<div className="content-card" role="status">Loading availability…</div>}>
-              <ProductAvailability product={product} />
-            </Suspense>
-          )}
-        </div>
-      </div>
+      <ProductDetail
+        product={{ id: product.id, name: product.name, description: product.description,
+          price: product.price, stock: product.stock, variants: product.variants }}
+        gallery={gallery}
+        fallback={fallback}
+        signedIn={Boolean(user?.email)}
+      />
     </section>
-  );
-}
-
-async function ProductAvailability({
-  product,
-}: {
-  product: NonNullable<Awaited<ReturnType<typeof getPublishedProductDetailsBySlug>>>;
-}) {
-  const canSubscribe = product.variants.length === 0 ||
-    product.variants.some((variant) => variant.stock <= 0);
-  const user = canSubscribe ? await getCurrentUser() : null;
-  return (
-    <RestockNotificationForm
-      productId={product.id}
-      productStock={product.stock}
-      variants={product.variants}
-      signedIn={Boolean(user?.email)}
-    />
   );
 }

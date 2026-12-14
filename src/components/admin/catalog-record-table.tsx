@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { LiquidMaterial, glassHostClass } from "@/components/ui/liquid-material";
+import styles from "./record-table.module.css";
 import { CatalogEditor } from "@/components/admin/catalog-editor";
 import { CatalogOperationForm } from "@/components/admin/catalog-operation-form";
-import { EmptyState } from "@/components/shared/empty-state";
 import type { AdminSection } from "@/lib/admin/operations";
 
 type Option = { id: string; name: string };
@@ -17,45 +20,11 @@ type Props = {
   editAction: "campaign" | "product" | "variant" | "category" | "grant_role" | "revoke_role" | undefined;
   campaign: "collections" | "drops" | undefined;
   products: Option[];
+  sortLinks?: Partial<Record<string, { href: string; direction?: "ascending" | "descending" }>>;
 };
 
 function readText(value: unknown) {
   return value == null ? "" : String(value);
-}
-
-function getFilters(section: AdminSection, records: RecordRow[]) {
-  if (["categories", "products", "inventory"].includes(section)) {
-    return [
-      { value: "all", label: section === "inventory" ? "All variants" : "All visibility" },
-      { value: "active", label: "Visible" },
-      { value: "hidden", label: "Hidden" },
-      ...(section === "inventory" ? [
-        { value: "in-stock", label: "In stock" },
-        { value: "out-of-stock", label: "Out of stock" },
-      ] : []),
-    ];
-  }
-  if (section === "collections" || section === "drops") {
-    const statuses = [...new Set(records.map((record) => readText(record.status)).filter(Boolean))].sort();
-    return [
-      { value: "all", label: "All statuses" },
-      ...statuses.map((status) => ({
-        value: status,
-        label: status.charAt(0).toUpperCase() + status.slice(1),
-      })),
-    ];
-  }
-  return [];
-}
-
-function matchesFilter(section: AdminSection, record: RecordRow, filter: string) {
-  if (filter === "all") return true;
-  if (section === "collections" || section === "drops") return readText(record.status) === filter;
-  if (filter === "active") return Number(record.is_active) === 1;
-  if (filter === "hidden") return Number(record.is_active) === 0;
-  if (filter === "in-stock") return Number(record.stock) > 0;
-  if (filter === "out-of-stock") return Number(record.stock) === 0;
-  return true;
 }
 
 export function CatalogRecordTable({
@@ -66,62 +35,76 @@ export function CatalogRecordTable({
   editAction,
   campaign,
   products,
+  sortLinks,
 }: Props) {
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
-  const filters = getFilters(section, records);
-  const term = search.trim().toLocaleLowerCase();
-  const visibleRecords = records.filter((record) => {
-    if (!matchesFilter(section, record, filter)) return false;
-    if (!term) return true;
-    return Object.entries(record)
-      .filter(([field]) => field !== "id")
-      .some(([, value]) => readText(value).toLocaleLowerCase().includes(term));
-  });
+  const router = useRouter();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dialogTitle = useId();
+  const dialogDescription = useId();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [pending, setPending] = useState<{ active: boolean; ids: string[] } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  const canChangeVisibility = section === "products" || section === "categories";
+  const recordIds = records.map((row) => readText(row.id)).filter(Boolean);
+  const selectedIds = selected.filter((id) => recordIds.includes(id));
+
+  function confirmChange(active: boolean, ids: string[]) {
+    setProblem("");
+    setPending({ active, ids });
+    dialog.current?.showModal();
+  }
+
+  async function saveVisibility() {
+    if (!pending || saving) return;
+    setSaving(true);
+    setProblem("");
+    try {
+      const response = await fetch("/api/admin/catalog/visibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resource: section, ids: pending.ids, active: pending.active }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.success) throw new Error(body?.message ?? "Could not update visibility.");
+      toast.success(body.message);
+      setSelected([]);
+      dialog.current?.close();
+      router.refresh();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not update visibility.";
+      setProblem(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <>
-      <div className="admin-catalog-filters">
-        <label>
-          Search this page
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.currentTarget.value)}
-            placeholder="Search by name, status, or details"
-          />
-        </label>
-        {filters.length > 0 && (
-          <label>
-            Filter this page
-            <select value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
-              {filters.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </label>
-        )}
-        <p className="admin-catalog-count" role="status">
-          Showing {visibleRecords.length} of up to {records.length} records
-        </p>
-      </div>
-      {visibleRecords.length === 0 ? (
-        <div className="content-card admin-catalog-empty">
-          <EmptyState
-            title="No matching records."
-            description="Try a different search or filter."
-          />
-          {(search || filter !== "all") && (
-            <button className="text-link" type="button" onClick={() => { setSearch(""); setFilter("all"); }}>
-              Clear search and filters
-            </button>
-          )}
+      {canChangeVisibility && (
+        <div className={styles.toolbar}>
+          <label><input type="checkbox" aria-label="Select all records on this page"
+            checked={!!recordIds.length && selectedIds.length === recordIds.length}
+            onChange={(event) => setSelected(event.currentTarget.checked ? recordIds : [])}
+          /> Select page</label>
+          <p role="status">{selectedIds.length} selected on this page</p>
+          <button type="button" className={styles.button} disabled={!selectedIds.length || saving} onClick={() => confirmChange(true, selectedIds)}>Make visible</button>
+          <button type="button" className={styles.button} disabled={!selectedIds.length || saving} onClick={() => confirmChange(false, selectedIds)}>Hide from storefront</button>
         </div>
-      ) : (
-        <div className="admin-record-table" role="region" aria-label={`${section} records`}>
+      )}
+      <div className={`admin-record-table ${styles.scroll}`} role="region" aria-label={`${section} records`} tabIndex={0}>
           <table>
-            <caption className="sr-only">{section} records; showing up to 100</caption>
+            <caption className="sr-only">{section} records; {records.length} on this page</caption>
             <thead>
               <tr>
-                {columns.map((column) => <th key={column} scope="col">{column}</th>)}
+                {canChangeVisibility && <th scope="col">Select</th>}
+                {columns.map((column) => {
+                  const sort = sortLinks?.[column];
+                  return <th key={column} scope="col" aria-sort={sort?.direction}>
+                    {sort ? <Link className={styles.headingLink} href={sort.href}>{column}{sort.direction ? <span aria-hidden="true"> {sort.direction === "ascending" ? "↑" : "↓"}</span> : null}</Link> : column}
+                  </th>;
+                })}
                 {section === "payments" && <th scope="col">Order</th>}
                 {section === "transfers" && <th scope="col">History</th>}
                 {stockAction && <th scope="col">Adjust stock</th>}
@@ -129,13 +112,24 @@ export function CatalogRecordTable({
               </tr>
             </thead>
             <tbody>
-              {visibleRecords.map((record) => {
+              {records.map((record) => {
                 const id = readText(record.id);
                 const fields = Object.entries(record)
                   .filter(([field]) => field !== "id" && field !== "is_active")
                   .slice(0, columns.length);
                 return (
                   <tr key={id}>
+                    {canChangeVisibility && (
+                      <td data-label="Select">
+                        <input type="checkbox" aria-label={`Select ${readText(record.name) || id}`}
+                          checked={selectedIds.includes(id)}
+                          onChange={(event) => {
+                            const checked = event.currentTarget.checked;
+                            setSelected((current) => checked ? [...current, id] : current.filter((item) => item !== id));
+                          }}
+                        />
+                      </td>
+                    )}
                     {fields.map(([field, value], index) => (
                       <td data-label={columns[index]} key={field}>
                         {value === null || value === "" ? "—" : String(value)}
@@ -159,6 +153,12 @@ export function CatalogRecordTable({
                     {editAction && (
                       <td data-label="Manage">
                         <div className="admin-record-actions">
+                          {section === "products" && <Link className="text-link" href={`/admin/products/${encodeURIComponent(id)}`}>Edit product details</Link>}
+                          {canChangeVisibility && (
+                            <button type="button" className={styles.button} disabled={saving} onClick={() => confirmChange(Number(record.is_active) !== 1, [id])}>
+                              {Number(record.is_active) === 1 ? "Hide" : "Make visible"}
+                            </button>
+                          )}
                           {(editAction !== "revoke_role" || record.role !== "super_admin") && (
                             <CatalogEditor action={editAction} table={campaign} record={record} products={products} />
                           )}
@@ -176,8 +176,25 @@ export function CatalogRecordTable({
               })}
             </tbody>
           </table>
+      </div>
+      <dialog
+        ref={dialog} className={`${styles.dialog} ${glassHostClass}`} data-gp-glass="panel" aria-labelledby={dialogTitle} aria-describedby={dialogDescription}
+        onClose={() => setPending(null)}
+        onCancel={(event) => { if (saving) event.preventDefault(); }}
+      >
+        <LiquidMaterial show={pending !== null} radius={16} />
+        <h2 id={dialogTitle}>{pending?.active ? "Make records visible?" : "Hide records from the storefront?"}</h2>
+        <p id={dialogDescription}>
+          {pending?.ids.length ?? 0} selected. This changes storefront visibility without deleting records or order history.
+        </p>
+        {problem && <p role="alert">{problem}</p>}
+        <div className={styles.dialogActions}>
+          <button type="button" className={styles.button} disabled={saving} onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" className={`${styles.button} ${styles.primary}`} disabled={saving} onClick={() => void saveVisibility()}>
+            {saving ? "Saving…" : pending?.active ? "Make visible" : "Hide records"}
+          </button>
         </div>
-      )}
+      </dialog>
     </>
   );
 }

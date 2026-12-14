@@ -1,7 +1,10 @@
 "use client";
 
+import { notifyAdminError, reportAdminResult } from "@/components/admin/report-admin-result";
+
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Dialog } from "@/components/ui/interactive";
 
 type Option = { id: string; name: string };
 type Props = {
@@ -17,6 +20,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
+  const [confirmation, setConfirmation] = useState<Record<string, unknown> | null>(null);
   const text = (key: string) => String(record?.[key] ?? "");
   const statusValue = text("status");
   const campaignStatuses = table === "drops"
@@ -61,6 +65,16 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
         break;
     }
 
+    if (action === "delete_variant" || action === "revoke_role" || (action === "assignment" && payload.remove)) {
+      setConfirmation(payload);
+      return;
+    }
+    await save(payload);
+  }
+
+  async function save(payload: Record<string, unknown>) {
+    if (busy) return;
+    setConfirmation(null);
     setBusy(true);
     setMessage("");
     setMessageIsError(false);
@@ -68,18 +82,12 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
       const response = await fetch("/api/admin/catalog", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      const result: unknown = await response.json().catch(() => null);
-      const error = result && typeof result === "object" && "error" in result && typeof result.error === "string"
-        ? result.error : "Could not save.";
-      if (!response.ok) {
-        setMessage(error);
-        setMessageIsError(true);
-      } else {
-        setMessage("Saved.");
-        router.refresh();
-      }
+      const result = await reportAdminResult(response, "Could not save.");
+      setMessage(result.message);
+      setMessageIsError(!result.success);
+      if (result.success) router.refresh();
     } catch {
-      setMessage("Could not save. Please try again.");
+      setMessage(notifyAdminError("Could not save. Please try again."));
       setMessageIsError(true);
     } finally {
       setBusy(false);
@@ -124,6 +132,13 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
         <button type="submit" disabled={busy} className="outline-button">{busy ? "Saving…" : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save"}</button>
         {message && <p role={messageIsError ? "alert" : "status"} aria-live="polite" className="form-message">{message}</p>}
       </form>
+      <Dialog open={confirmation !== null} onClose={() => setConfirmation(null)} title={`${editLabel}?`}>
+        <p>Confirm this change before continuing.</p>
+        <div className="form-actions">
+          <button className="outline-button" type="button" onClick={() => setConfirmation(null)}>Cancel</button>
+          <button className="primary-link" type="button" onClick={() => { if (confirmation) void save(confirmation); }}>Confirm</button>
+        </div>
+      </Dialog>
     </details>
   );
 }

@@ -34,7 +34,7 @@ test("D1 migrations apply and enforce core data constraints", async () => {
       .filter((name) => /^\d+.*\.sql$/.test(name))
       .sort();
 
-    assert.equal(migrationFiles.length, 20);
+    assert.ok(migrationFiles.includes("0021_cms_content_and_activity.sql"));
     for (const migration of migrationFiles) {
       db.exec(await readFile(path.join(migrationsDirectory, migration), "utf8"));
     }

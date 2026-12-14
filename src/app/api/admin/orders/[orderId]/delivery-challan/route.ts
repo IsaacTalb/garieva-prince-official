@@ -1,3 +1,4 @@
+import { adminError, adminMutation } from "@/lib/admin/api-response";
 import {
   DeleteObjectCommand,
   PutObjectCommand,
@@ -76,10 +77,7 @@ async function authorizeAdmin() {
     if (error instanceof AccessError) {
       return {
         admin: null,
-        response: Response.json(
-          { error: "Administrator access is required." },
-          { status: error.status },
-        ),
+        response: adminError("Administrator access is required.", error.status),
       };
     }
     throw error;
@@ -94,7 +92,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
   const { orderId } = await params;
   const parsedOrderId = orderIdSchema.safeParse(orderId);
   if (!parsedOrderId.success) {
-    return Response.json({ error: "Invalid order." }, { status: 400 });
+    return adminError("Invalid order.", 400);
   }
 
   try {
@@ -103,7 +101,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
       parsedOrderId.data,
     );
     if (!document) {
-      return Response.json({ error: "Delivery challan not found." }, { status: 404 });
+      return adminError("Delivery challan not found.", 404);
     }
     return new Response(null, {
       status: 302,
@@ -114,10 +112,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
     });
   } catch (error) {
     console.error(`Admin ${admin.id} could not open delivery challan:`, error);
-    return Response.json(
-      { error: "The private delivery challan could not be opened." },
-      { status: 500 },
-    );
+    return adminError("The private delivery challan could not be opened.", 500);
   }
 }
 
@@ -127,19 +122,19 @@ export async function POST(request: Request, { params }: RouteContext) {
   const { orderId } = await params;
   const parsedOrderId = orderIdSchema.safeParse(orderId);
   if (!parsedOrderId.success) {
-    return Response.json({ error: "Invalid order." }, { status: 400 });
+    return adminError("Invalid order.", 400);
   }
 
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > maxFileBytes + 64 * 1024) {
-    return Response.json({ error: "The file must be 10 MB or smaller." }, { status: 413 });
+    return adminError("The file must be 10 MB or smaller.", 413);
   }
 
   let formData: FormData;
   try {
     formData = await request.formData();
   } catch {
-    return Response.json({ error: "Invalid delivery document upload." }, { status: 400 });
+    return adminError("Invalid delivery document upload.", 400);
   }
   const fields = deliveryFieldsSchema.safeParse({
     courier: formData.get("courier"),
@@ -147,14 +142,11 @@ export async function POST(request: Request, { params }: RouteContext) {
   });
   const files = formData.getAll("file");
   if (!fields.success || files.length !== 1 || !(files[0] instanceof File)) {
-    return Response.json(
-      { error: "Enter courier and tracking details and choose one file." },
-      { status: 400 },
-    );
+    return adminError("Enter courier and tracking details and choose one file.", 400);
   }
   const file = files[0];
   if (file.size < 1 || file.size > maxFileBytes) {
-    return Response.json({ error: "The file must be 10 MB or smaller." }, { status: 413 });
+    return adminError("The file must be 10 MB or smaller.", 413);
   }
 
   let bytes: Uint8Array;
@@ -162,14 +154,11 @@ export async function POST(request: Request, { params }: RouteContext) {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch (error) {
     console.error("Could not read delivery challan upload:", error);
-    return Response.json({ error: "The delivery document could not be read." }, { status: 400 });
+    return adminError("The delivery document could not be read.", 400);
   }
   const uploadType = getUploadType(bytes, file.type);
   if (!uploadType) {
-    return Response.json(
-      { error: "Upload a valid PDF, JPEG, PNG, or WebP file." },
-      { status: 400 },
-    );
+    return adminError("Upload a valid PDF, JPEG, PNG, or WebP file.", 400);
   }
 
   let database: ReturnType<typeof getDatabase>;
@@ -184,14 +173,11 @@ export async function POST(request: Request, { params }: RouteContext) {
       LIMIT 1
     `;
     if (!order) {
-      return Response.json(
-        { error: "Only paid orders can be marked shipped." },
-        { status: 409 },
-      );
+      return adminError("Only paid orders can be marked shipped.", 409);
     }
   } catch (error) {
     console.error("Could not validate delivery challan order:", error);
-    return Response.json({ error: "The order could not be checked." }, { status: 500 });
+    return adminError("The order could not be checked.", 500);
   }
 
   const documentId = crypto.randomUUID();
@@ -211,10 +197,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     );
   } catch (error) {
     console.error("Could not store delivery challan in private R2:", error);
-    return Response.json(
-      { error: "The delivery document could not be stored." },
-      { status: 500 },
-    );
+    return adminError("The delivery document could not be stored.", 500);
   }
 
   let saved: boolean;
@@ -235,10 +218,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       console.error("Could not clean up an unlinked delivery challan:", cleanupError);
     }
     console.error("Could not save delivery challan metadata:", error);
-    return Response.json(
-      { error: "The delivery document could not be attached to the order." },
-      { status: 500 },
-    );
+    return adminError("The delivery document could not be attached to the order.", 500);
   }
   if (!saved) {
     try {
@@ -246,15 +226,14 @@ export async function POST(request: Request, { params }: RouteContext) {
     } catch (cleanupError) {
       console.error("Could not clean up a rejected delivery challan:", cleanupError);
     }
-    return Response.json(
-      { error: "The order changed and the document was not attached." },
-      { status: 409 },
-    );
+    return adminError("The order changed and the document was not attached.", 409);
   }
 
   let cleanupWarning = false;
+  let replaced = false;
   try {
     const replacedKeys = await getReplacedDeliveryChallanKeys(database, documentId);
+    replaced = replacedKeys.length > 0;
     for (const replacedKey of replacedKeys) {
       try {
         await getR2().send(
@@ -273,7 +252,12 @@ export async function POST(request: Request, { params }: RouteContext) {
     console.error("Could not find replaced delivery challan objects:", error);
   }
 
-  return Response.json({ success: true, cleanupWarning });
+  return adminMutation({
+    admin_user_id: admin.id, action: replaced ? "updated" : "created",
+    entity_type: "delivery_challan", entity_id: documentId,
+    summary: replaced ? "Replaced a delivery challan." : "Attached a delivery challan.",
+  }, cleanupWarning ? "Delivery challan saved. A private file needs cleanup."
+    : `Delivery challan ${replaced ? "updated" : "created"}.`, { cleanupWarning, id: documentId });
 }
 
 export async function DELETE(request: Request, { params }: RouteContext) {
@@ -282,17 +266,17 @@ export async function DELETE(request: Request, { params }: RouteContext) {
   const { orderId } = await params;
   const parsedOrderId = orderIdSchema.safeParse(orderId);
   if (!parsedOrderId.success) {
-    return Response.json({ error: "Invalid order." }, { status: 400 });
+    return adminError("Invalid order.", 400);
   }
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Invalid delivery challan action." }, { status: 400 });
+    return adminError("Invalid delivery challan action.", 400);
   }
   const parsedBody = removeSchema.safeParse(body);
   if (!parsedBody.success) {
-    return Response.json({ error: "Invalid delivery challan action." }, { status: 400 });
+    return adminError("Invalid delivery challan action.", 400);
   }
 
   try {
@@ -302,7 +286,7 @@ export async function DELETE(request: Request, { params }: RouteContext) {
       parsedOrderId.data,
     );
     if (!document || document.id !== parsedBody.data.documentId) {
-      return Response.json({ error: "Delivery challan not found." }, { status: 404 });
+      return adminError("Delivery challan not found.", 404);
     }
     const removed = await removeDeliveryChallan(database, {
       documentId: document.id,
@@ -310,10 +294,7 @@ export async function DELETE(request: Request, { params }: RouteContext) {
       adminUserId: admin.id,
     });
     if (!removed) {
-      return Response.json(
-        { error: "The delivery challan changed before it could be removed." },
-        { status: 409 },
-      );
+      return adminError("The delivery challan changed before it could be removed.", 409);
     }
 
     try {
@@ -323,16 +304,19 @@ export async function DELETE(request: Request, { params }: RouteContext) {
           Key: document.objectKey,
         }),
       );
-      return Response.json({ success: true, cleanupWarning: false });
+      return adminMutation({
+        admin_user_id: admin.id, action: "deleted", entity_type: "delivery_challan", entity_id: document.id,
+        summary: "Removed a delivery challan from an order.",
+      }, "Delivery challan deleted.", { cleanupWarning: false });
     } catch (error) {
       console.error("Challan metadata was removed but its R2 object remains:", error);
-      return Response.json({ success: true, cleanupWarning: true });
+      return adminMutation({
+        admin_user_id: admin.id, action: "deleted", entity_type: "delivery_challan", entity_id: document.id,
+        summary: "Removed a delivery challan from an order.",
+      }, "Delivery challan deleted. A private file needs cleanup.", { cleanupWarning: true });
     }
   } catch (error) {
     console.error("Could not remove delivery challan:", error);
-    return Response.json(
-      { error: "The delivery challan could not be removed." },
-      { status: 500 },
-    );
+    return adminError("The delivery challan could not be removed.", 500);
   }
 }

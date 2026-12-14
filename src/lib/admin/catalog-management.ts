@@ -27,8 +27,9 @@ export async function saveCatalogOperation(
   db: Pick<ReturnType<typeof getDatabase>, "batch">,
   actorId: string,
   input: z.infer<typeof catalogAdminInput>,
+  newRecordId = crypto.randomUUID(),
 ) {
-  const recordId = "id" in input && input.id ? input.id : crypto.randomUUID();
+  const recordId = "id" in input && input.id ? input.id : newRecordId;
   let statement: DatabaseBatchStatement;
   switch (input.action) {
     case "campaign": {

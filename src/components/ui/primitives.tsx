@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes, ReactNode } from "react";
+import styles from "./liquid-material.module.css";
 const cx = (...names: (string | undefined)[]) => names.filter(Boolean).join(" ");
-export function Button({ className, type = "button", variant = "primary", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" }) { return <button {...props} type={type} className={cx("ds-button", `ds-button--${variant}`, className)} />; }
+export function Button({ className, type = "button", variant = "primary", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" }) { return <button {...props} type={type} className={cx("ds-button", `ds-button--${variant}`, variant === "secondary" ? styles.secondaryControl : undefined, className)} />; }
 export function IconButton({ label, className, ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label"> & { label: string }) { return <Button {...props} aria-label={label} className={cx("ds-icon-button", className)} />; }
 export function GlassSurface({ material = "regular", className, ...props }: HTMLAttributes<HTMLDivElement> & { material?: "regular" | "clear" | "opaque" }) { return <div {...props} className={cx("ds-glass", `ds-glass--${material}`, className)} />; }
 export function GlassToolbar({ label, ...props }: HTMLAttributes<HTMLDivElement> & { label: string }) { return <GlassSurface {...props} role="group" aria-label={label} />; }

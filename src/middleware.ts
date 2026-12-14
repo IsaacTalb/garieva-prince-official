@@ -9,7 +9,11 @@ export async function middleware(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/api/") &&
     isCrossOriginWrite(request.method, request.headers, origin)
   ) {
-    return NextResponse.json({ error: "Cross-origin request denied." }, {
+    const message = "Cross-origin request denied.";
+    const body = request.nextUrl.pathname.startsWith("/api/admin/")
+      ? { success: false, message, data: null }
+      : { error: message };
+    return NextResponse.json(body, {
       status: 403,
       headers: { "Cache-Control": "no-store" },
     });

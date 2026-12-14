@@ -63,7 +63,7 @@ export async function getAdminSectionRecords(db: AdminDatabase, section: AdminSe
 export const recordQuerySchema = z.object({
   q: z.string().trim().max(100).catch(""),
   page: z.coerce.number().int().min(1).max(100000).catch(1),
-  sort: z.enum(["name", "id", "price", "stock", "status", "amount", "created_at", "opens_at"]).catch("name"),
+  sort: z.enum(["name", "id", "price", "stock", "status", "amount", "created_at", "opens_at", "slug", "visibility"]).catch("name"),
   visibility: z.enum(["all", "visible", "hidden"]).catch("all"),
   stock: z.enum(["all", "in-stock", "out-of-stock", "low-stock"]).catch("all"),
   status: z.enum(["all", "draft", "published", "scheduled", "active", "closed", "archived"]).catch("all"),
@@ -78,8 +78,8 @@ const searchColumns: Record<AdminSection, readonly string[]> = {
   users: ["name", "email"], transfers: ["serial_number", "status"],
 };
 export const recordSorts: Record<AdminSection, readonly string[]> = {
-  categories: ["name", "id"], collections: ["name", "status", "id"], drops: ["name", "status", "opens_at", "id"],
-  products: ["name", "price", "stock", "id"], inventory: ["name", "stock", "price", "id"],
+  categories: ["name", "slug", "visibility", "id"], collections: ["name", "slug", "status", "id"], drops: ["name", "status", "opens_at", "id"],
+  products: ["name", "slug", "price", "stock", "visibility", "id"], inventory: ["name", "stock", "price", "visibility", "id"],
   customers: ["name", "id"], payments: ["name", "amount", "status", "id"], admins: ["name", "id"],
   users: ["name", "created_at", "id"], transfers: ["name", "created_at", "status", "id"],
 };

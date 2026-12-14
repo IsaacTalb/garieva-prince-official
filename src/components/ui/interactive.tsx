@@ -2,14 +2,15 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button, IconButton } from "./primitives";
+import { LiquidMaterial, glassHostClass } from "./liquid-material";
 export function Dialog({ open, onClose, title, children, placement = "dialog" }: { open: boolean; onClose: () => void; title: string; children: ReactNode; placement?: "dialog" | "sheet" | "drawer" }) {
   const ref = useRef<HTMLDialogElement>(null); const id = useId();
   useEffect(() => { const dialog = ref.current!; if (!open) return; const trigger = document.activeElement as HTMLElement | null; dialog.showModal(); return () => { dialog.close(); trigger?.focus(); }; }, [open]);
-  return <dialog ref={ref} className={`ds-dialog ds-${placement}`} aria-labelledby={id} onCancel={(event) => { event.preventDefault(); onClose(); }}><div className="dialog-top"><h2 id={id}>{title}</h2><IconButton label="Close" onClick={onClose}><X aria-hidden="true" size={20} /></IconButton></div>{children}</dialog>;
+  return <dialog ref={ref} className={`ds-dialog ds-${placement} ${glassHostClass}`} data-gp-glass="panel" aria-labelledby={id} onCancel={(event) => { event.preventDefault(); onClose(); }}><LiquidMaterial show={open} radius={20} /><div className="dialog-top"><h2 id={id}>{title}</h2><IconButton label="Close" onClick={onClose}><X aria-hidden="true" size={20} /></IconButton></div>{children}</dialog>;
 }
 export function Sheet(props: Omit<Parameters<typeof Dialog>[0], "placement">) { return <Dialog {...props} placement="sheet" />; }
 export function Drawer(props: Omit<Parameters<typeof Dialog>[0], "placement">) { return <Dialog {...props} placement="drawer" />; }
-export function ConfirmDialog({ onConfirm, pending = false, children, ...props }: Parameters<typeof Dialog>[0] & { onConfirm: () => void; pending?: boolean }) { return <Dialog {...props}>{children}<div className="form-actions"><Button variant="secondary" onClick={props.onClose}>Cancel</Button><Button variant="danger" disabled={pending} onClick={onConfirm}>{pending ? "Working…" : "Confirm"}</Button></div></Dialog>; }
+export function ConfirmDialog({ onConfirm, pending = false, children, ...props }: Parameters<typeof Dialog>[0] & { onConfirm: () => void; pending?: boolean }) { return <Dialog {...props}>{children}<div className="form-actions"><Button variant="secondary" onClick={props.onClose}>Cancel</Button><Button variant="danger" disabled={pending} onClick={onConfirm}>{pending ? "Workingâ€¦" : "Confirm"}</Button></div></Dialog>; }
 export function Toast({ children, onDismiss }: { children: ReactNode; onDismiss: () => void }) { return <div className="ds-toast"><div role="status" aria-atomic="true">{children}</div><IconButton label="Dismiss notification" onClick={onDismiss}><X aria-hidden="true" size={20} /></IconButton></div>; }
 type Option = { value: string; label: string; disabled?: boolean };
 export function SegmentedControl({ label, name, options, value, onChange }: { label: string; name: string; options: Option[]; value: string; onChange: (value: string) => void }) { return <fieldset className="ds-segments"><legend>{label}</legend>{options.map(option => <label className="ds-choice" key={option.value}><input type="radio" name={name} checked={value === option.value} disabled={option.disabled} onChange={() => onChange(option.value)} />{option.label}</label>)}</fieldset>; }

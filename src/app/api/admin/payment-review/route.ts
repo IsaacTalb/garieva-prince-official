@@ -1,3 +1,4 @@
+import { adminError, adminMutation, adminSuccess } from "@/lib/admin/api-response";
 import { z } from "zod";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
@@ -23,39 +24,57 @@ export async function POST(request: Request) {
   try {
     const admin = await requireAdmin();
     const parsed = input.safeParse(await request.json().catch(() => null));
-    if (!parsed.success) return Response.json({ error: "Review the submitted payment fields." }, { status: 400 });
+    if (!parsed.success) return adminError("Review the submitted payment fields.", 400);
     const data = parsed.data;
     const order = await getPaymentReview(data.orderId);
-    if (!order) return Response.json({ error: "Checkout order not found." }, { status: 404 });
-    if (data.action === "retry_email") return Response.json({ email: await notifyVerifiedOrder(data.orderId, admin.id) });
+    if (!order) return adminError("Checkout order not found.", 404);
+    if (data.action === "retry_email") {
+      const email = await notifyVerifiedOrder(data.orderId, admin.id);
+      if (email === "unchanged") return adminSuccess("The email is already sent or being processed.", { email });
+      return adminMutation({
+        admin_user_id: admin.id, action: "updated", entity_type: "checkout_order", entity_id: data.orderId,
+        summary: email === "sent" ? "Retried and sent an order confirmation." : "Retried an order confirmation; delivery failed.",
+      }, email === "sent" ? "Confirmation email sent." : "Confirmation email delivery failed.", { email });
+    }
     if (order.status !== "pending" || order.payment_status !== "pending") {
-      return Response.json({ error: "This payment has already been reviewed." }, { status: 409 });
+      return adminError("This payment has already been reviewed.", 409);
     }
 
     const db = getDatabase();
     if (data.action === "cancel") {
       const cancelled = await cancelCheckoutOrder(db, data.orderId, admin.id, data.reason);
-      if (!cancelled) return Response.json({ error: "This payment has already been reviewed." }, { status: 409 });
-      return Response.json({ success: true });
+      if (!cancelled) return adminError("This payment has already been reviewed.", 409);
+      return adminMutation({
+        admin_user_id: admin.id, action: "updated", entity_type: "checkout_order", entity_id: data.orderId,
+        summary: "Cancelled an unpaid order and released stock.",
+      }, "Order cancelled.", { id: data.orderId });
     }
 
     const approval = await approveCheckoutPayment(db, order, admin.id, data);
     if (approval === "mismatch") {
-      return Response.json({ error: "The received amount and bank note must match this order." }, { status: 409 });
+      return adminError("The received amount and bank note must match this order.", 409);
     }
     if (approval === "duplicate-transaction") {
-      return Response.json({ error: "That bank transaction has already been matched to an order." }, { status: 409 });
+      return adminError("That bank transaction has already been matched to an order.", 409);
     }
     if (approval !== "approved") {
-      return Response.json({ error: "This payment has already been reviewed." }, { status: 409 });
+      return adminError("This payment has already been reviewed.", 409);
     }
-    return Response.json({ success: true, email: await notifyVerifiedOrder(data.orderId, admin.id) });
+    // The payment has committed; email failure must not report the payment as unsaved.
+    const email = await notifyVerifiedOrder(data.orderId, admin.id).catch(() => {
+      console.error("The verified order confirmation could not be completed.");
+      return "failed" as const;
+    });
+    return adminMutation({
+      admin_user_id: admin.id, action: "updated", entity_type: "checkout_payment", entity_id: data.orderId,
+      summary: "Verified a checkout payment.",
+    }, email === "failed" ? "Payment verified. Email delivery failed." : "Payment verified.", { email });
   } catch (error) {
-    if (error instanceof AccessError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof AccessError) return adminError(error.message, error.status);
     if (error instanceof Error && /checkout_orders\.verified_transaction/.test(error.message)) {
-      return Response.json({ error: "That bank transaction has already been matched to an order." }, { status: 409 });
+      return adminError("That bank transaction has already been matched to an order.", 409);
     }
     console.error("Payment review failed.");
-    return Response.json({ error: "Payment review could not be completed. Reload the order before retrying." }, { status: 500 });
+    return adminError("Payment review could not be completed. Reload the order before retrying.", 500);
   }
 }

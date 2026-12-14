@@ -15,7 +15,6 @@ export default async function AdminSettingsPage() {
   const cover = await getHomepageCover().catch(() => ({
     settings: { mode: "live" as const },
     available: false,
-    readAt: Date.now(),
   }));
 
   return (

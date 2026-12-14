@@ -5,6 +5,12 @@ import { CoverCountdown } from "@/components/storefront/cover-countdown";
 import { CoverMedia } from "@/components/storefront/cover-media";
 import { PublishedProducts, ProductShowcaseLoading } from "@/components/storefront/product-showcase";
 import { getHomepageCover } from "@/lib/db/d1/homepage-cover";
+import { listActiveHomepageContent } from "@/lib/db/d1/homepage_content";
+import {
+  HomepageAnnouncements,
+  HomepageHeroes,
+  HomepagePromotions,
+} from "@/components/storefront/homepage-content";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +27,30 @@ async function HomepageCover() {
   );
 }
 
-export default function HomePage() {
+function isMissingHomepageContentTable(error: unknown): boolean {
+  return error instanceof Error &&
+    (/no such table: (?:main\.)?homepage_content\b/i.test(error.message) ||
+      (error.cause !== error && isMissingHomepageContentTable(error.cause)));
+}
+
+export default async function HomePage() {
+  const active = await listActiveHomepageContent().catch((error: unknown) => {
+    if (isMissingHomepageContentTable(error)) return [];
+    throw error;
+  });
+  const displayable = active.filter((block) => block.headline || block.subheadline ||
+    (block.media_type && block.media_url) || (block.cta_label && block.cta_href));
+  const forSection = (section: (typeof active)[number]["section"]) => displayable
+    .filter((block) => block.section === section)
+    .map(({ id, headline, subheadline, media_type, media_url, cta_label, cta_href, theme }) => ({
+      id, headline, subheadline, media_type, media_url, cta_label, cta_href, theme,
+    }));
+  const heroes = forSection("hero");
   return (
     <>
-      <Suspense fallback={<div className="collection-hero" aria-hidden="true" />}>
-        <HomepageCover />
-      </Suspense>
+      <HomepageAnnouncements blocks={forSection("announcement_bar")} />
+      {heroes.length ? <HomepageHeroes blocks={heroes} /> : <HomepageCover />}
+      <HomepagePromotions blocks={forSection("promo_banner")} />
       <section className="home-showcase" aria-label="All products">
         <Suspense fallback={<ProductShowcaseLoading />}><PublishedProducts /></Suspense>
         <BrandSignoff />

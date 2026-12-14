@@ -1,0 +1,134 @@
+.announcements {
+  padding-block-start: var(--site-header-height);
+  background: #171614;
+}
+
+.announcement {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem clamp(1rem, 4vw, 3rem);
+  margin: 0;
+  color: var(--block-text);
+  background: var(--block-cover);
+}
+.announcement + .announcement { border-block-start: 1px solid var(--block-border); }
+.announcement .mediaFrame { grid-column: 1; width: 3rem; height: 2.5rem; }
+.announcementCopy { grid-column: 2; display: flex; align-items: baseline; gap: 0.25rem 0.75rem; flex-wrap: wrap; overflow-wrap: anywhere; }
+.announcementCopy > * { margin: 0; }
+.announcementCopy a { text-decoration: underline; text-underline-offset: 0.2em; }
+.announcementCopy a:focus-visible { outline-color: currentColor; }
+.announcement .smallMotion { grid-column: 2; justify-self: start; }
+
+.dark { --block-text: #fff; --block-cover: #191817; --block-overlay: rgb(19 18 17 / 88%); --block-border: #696663; }
+.light { --block-text: #171614; --block-cover: #f6f1ea; --block-overlay: rgb(248 245 239 / 91%); --block-border: #8f8677; }
+
+.hero:global(.collection-hero) {
+  display: grid;
+  grid-template: minmax(0, auto) / minmax(0, 1fr);
+  min-height: max(34rem, 78svh);
+  height: auto;
+  padding: 0;
+  background: #171614;
+}
+.announcements + :global(.collection-hero) { padding-top: 0; }
+.announcements + .hero .slide { padding-top: clamp(2rem, 8vh, 6rem); }
+
+.slide {
+  grid-area: 1 / 1;
+  z-index: 0;
+  min-width: 0;
+  min-height: inherit;
+  padding: calc(var(--site-header-height) + clamp(1rem, 4vw, 3rem)) clamp(1rem, 5vw, 4rem) 6.5rem;
+  display: grid;
+  align-content: end;
+  justify-items: start;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 500ms ease, visibility 0s linear 500ms;
+}
+.slide[data-visible="true"] {
+  z-index: 1;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+.slide, .promo {
+  position: relative;
+  isolation: isolate;
+  background: var(--block-cover);
+  color: var(--block-text);
+  overflow: hidden;
+}
+.slide .mediaFrame, .promo .mediaFrame { position: absolute; inset: 0; z-index: -1; }
+.mediaFrame { display: block; overflow: hidden; }
+.media { display: block; width: 100%; height: 100%; object-fit: cover; }
+.copy {
+  box-sizing: border-box;
+  max-width: min(100%, 45rem);
+  padding: clamp(1rem, 3vw, 2rem);
+  overflow-wrap: anywhere;
+  background: var(--block-overlay);
+  color: var(--block-text);
+  border-radius: var(--radius-xl);
+}
+.copy h2 { margin: 0; font-size: clamp(2rem, 7vw, 5rem); line-height: 0.98; }
+.promo .copy h2 { font-size: clamp(1.625rem, 4vw, 3.25rem); }
+.copy p { margin: 0.75rem 0 0; max-width: 45ch; }
+.copy p:first-child { margin-top: 0; }
+.cta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 1rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid currentColor;
+  border-radius: 0.45rem;
+  font-weight: 650;
+}
+.cta:first-child { margin-top: 0; }
+.cta:focus-visible { outline-color: currentColor; }
+.controls {
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: clamp(1rem, 5vw, 4rem);
+  inset-inline-end: clamp(1rem, 5vw, 4rem);
+  inset-block-end: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  width: fit-content;
+  max-width: calc(100% - 2rem);
+  padding: 0.25rem;
+  border: 1px solid #726f69;
+  border-radius: 0.75rem;
+  background: #171614;
+  color: #fff;
+}
+.controls button, .smallMotion {
+  min-height: 44px;
+  padding: 0.25rem 0.625rem;
+  color: #fff;
+  background: #171614;
+  border: 1px solid #726f69;
+  border-radius: 0.45rem;
+}
+.controls button:focus-visible, .smallMotion:focus-visible { outline-color: #fff; outline-offset: -4px; }
+.position { font-variant-numeric: tabular-nums; padding-inline: 0.25rem; }
+.promos { display: grid; gap: 0.75rem; padding: 0.75rem clamp(1rem, 4vw, 3rem) 0; }
+.promo { display: grid; align-content: end; justify-items: start; min-height: 16rem; padding: clamp(1rem, 4vw, 3rem); border-radius: var(--radius-xl); }
+.promo .smallMotion { margin-top: 0.5rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slide { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .copy { background: var(--block-cover); }
+}
+@media (forced-colors: active) {
+  .copy, .announcement, .controls { border: 1px solid; }
+}
