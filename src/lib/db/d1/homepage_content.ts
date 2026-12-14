@@ -21,6 +21,9 @@ export type HomepageContent = {
   cta_label: string | null;
   cta_href: string | null;
   theme: HomepageContentTheme;
+  text_alignment: "left" | "center" | "right";
+  background_color: string | null;
+  text_color: string | null;
   starts_at: string | null;
   ends_at: string | null;
   is_active: boolean;
@@ -32,7 +35,8 @@ export type HomepageContent = {
 type HomepageContentRow = Omit<HomepageContent, "is_active"> & { is_active: 0 | 1 };
 
 function mapRow(row: HomepageContentRow): HomepageContent {
-  return { ...row, is_active: row.is_active === 1 };
+  return { ...row, text_alignment: row.text_alignment ?? "left", background_color: row.background_color ?? null,
+    text_color: row.text_color ?? null, is_active: row.is_active === 1 };
 }
 
 export async function getHomepageContentById(id: string): Promise<HomepageContent | null> {
@@ -75,12 +79,13 @@ export async function createHomepageContent(data: CreateHomepageContentInput): P
   const [row] = await db`
     INSERT INTO homepage_content (
       id, section, headline, subheadline, media_type, media_url, cta_label, cta_href,
-      theme, starts_at, ends_at, is_active, sort_order
+      theme, starts_at, ends_at, is_active, sort_order, text_alignment, background_color, text_color
     ) VALUES (
       ${id}, ${values.section}, ${values.headline ?? null}, ${values.subheadline ?? null},
       ${values.media_type ?? null}, ${values.media_url ?? null}, ${values.cta_label ?? null},
       ${values.cta_href ?? null}, ${values.theme}, ${normalizeDate(values.starts_at)},
-      ${normalizeDate(values.ends_at)}, ${values.is_active ? 1 : 0}, ${values.sort_order}
+      ${normalizeDate(values.ends_at)}, ${values.is_active ? 1 : 0}, ${values.sort_order}, ${values.text_alignment},
+      ${values.background_color ?? null}, ${values.text_color ?? null}
     ) RETURNING *
   `;
   if (!row) throw new Error("Homepage content was not created.");
@@ -103,6 +108,9 @@ export async function updateHomepageContent(id: string, data: UpdateHomepageCont
       cta_label = CASE WHEN ${values.cta_label !== undefined ? 1 : 0} THEN ${values.cta_label ?? null} ELSE cta_label END,
       cta_href = CASE WHEN ${values.cta_href !== undefined ? 1 : 0} THEN ${values.cta_href ?? null} ELSE cta_href END,
       theme = COALESCE(${values.theme ?? null}, theme),
+      text_alignment = COALESCE(${values.text_alignment ?? null}, text_alignment),
+      background_color = CASE WHEN ${values.background_color !== undefined ? 1 : 0} THEN ${values.background_color ?? null} ELSE background_color END,
+      text_color = CASE WHEN ${values.text_color !== undefined ? 1 : 0} THEN ${values.text_color ?? null} ELSE text_color END,
       starts_at = CASE WHEN ${values.starts_at !== undefined ? 1 : 0} THEN ${normalizeDate(values.starts_at)} ELSE starts_at END,
       ends_at = CASE WHEN ${values.ends_at !== undefined ? 1 : 0} THEN ${normalizeDate(values.ends_at)} ELSE ends_at END,
       is_active = COALESCE(${values.is_active === undefined ? null : values.is_active ? 1 : 0}, is_active),

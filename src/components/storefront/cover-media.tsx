@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { siteAssetStill, type SiteAssetType } from "@/schemas/site-media";
 
 const motionQuery = "(prefers-reduced-motion: reduce)";
 function subscribe(onChange: () => void) {
@@ -12,14 +13,14 @@ function motionPreference() {
   return window.matchMedia(motionQuery).matches;
 }
 
-export function CoverMedia({ mediaUrl, posterUrl }: { mediaUrl: string; posterUrl?: string }) {
+export function CoverMedia({ mediaUrl, posterUrl, mediaType }: { mediaUrl: string; posterUrl?: string; mediaType?: SiteAssetType }) {
   const reducedMotion = useSyncExternalStore(subscribe, motionPreference, () => true);
   const [playback, setPlayback] = useState<boolean | null>(null);
   const [failed, setFailed] = useState(false);
   const playing = playback ?? !reducedMotion;
-  const pathname = new URL(mediaUrl).pathname;
-  const gif = /\.gif$/i.test(pathname);
-  const staticImage = /\.(jpe?g|png|webp|avif)$/i.test(pathname);
+  const pathname = new URL(mediaUrl, "https://garievaprince.com").pathname;
+  const gif = mediaType ? mediaType === "gif" : /\.gif$/i.test(pathname);
+  const staticImage = mediaType ? mediaType === "image" : /\.(jpe?g|png|webp|avif)$/i.test(pathname);
   const still = failed || !playing;
 
   if (staticImage && !failed) return (
@@ -29,9 +30,9 @@ export function CoverMedia({ mediaUrl, posterUrl }: { mediaUrl: string; posterUr
 
   return (
     <>
-      {still ? posterUrl && (
+      {still ? (posterUrl || (gif && siteAssetStill(mediaUrl))) && (
         // eslint-disable-next-line @next/next/no-img-element -- Decorative, externally hosted still with known container size.
-        <img className="cover-media" src={posterUrl} alt="" />
+        <img className="cover-media" src={posterUrl ?? siteAssetStill(mediaUrl) ?? undefined} alt="" />
       ) : gif ? (
         // eslint-disable-next-line @next/next/no-img-element -- Preserve the original animated GIF from the media host.
         <img className="cover-media" src={mediaUrl} alt="" onError={() => setFailed(true)} />
@@ -40,7 +41,7 @@ export function CoverMedia({ mediaUrl, posterUrl }: { mediaUrl: string; posterUr
           muted autoPlay loop playsInline preload="metadata" aria-hidden="true"
           onError={() => setFailed(true)} />
       )}
-      {!failed && (
+      {!staticImage && !failed && (
         <button className="cover-motion-toggle" type="button" onClick={() => setPlayback(!playing)}>
           {playing ? "Pause motion" : "Play motion"}
         </button>

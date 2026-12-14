@@ -5,30 +5,44 @@ import { notifyAdminError, reportAdminResult } from "@/components/admin/report-a
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { homepageCoverSchema, type HomepageCoverSettings } from "@/schemas/homepage-cover";
+import { uploadSiteMedia } from "./upload-site-media";
+import type { SiteAssetType } from "@/schemas/site-media";
 
 export function HomepageCoverForm({ initialSettings, available = true }: { initialSettings: HomepageCoverSettings; available?: boolean }) {
-  const [mode, setMode] = useState(initialSettings.mode);
-  const [launchAt, setLaunchAt] = useState(initialSettings.mode === "countdown" ? initialSettings.launchAt.slice(0, 16) : "");
+  const [mode, setMode] = useState(initialSettings.mode === "countdown" ? "live" : initialSettings.mode);
   const [mediaUrl, setMediaUrl] = useState(initialSettings.mode === "media" ? initialSettings.mediaUrl : "");
+  const [mediaType, setMediaType] = useState<SiteAssetType | undefined>(initialSettings.mode === "media" ? initialSettings.mediaType : undefined);
   const [posterUrl, setPosterUrl] = useState(initialSettings.mode === "media" ? initialSettings.posterUrl ?? "" : "");
+  const [file, setFile] = useState<File | null>(null);
+  const [poster, setPoster] = useState<File | null>(null);
+  const [inputs, resetInputs] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const parsed = homepageCoverSchema.safeParse(
-      mode === "countdown" ? { mode, launchAt: launchAt + ":00Z" }
-        : mode === "media" ? { mode, mediaUrl: mediaUrl.trim(), posterUrl: posterUrl.trim() || undefined }
-          : { mode },
-    );
-    if (!parsed.success) {
-      setMessage(notifyAdminError("Enter a valid launch time or a public HTTPS URL with a supported file extension."));
-      return;
-    }
-
     setBusy(true);
     setMessage("");
     try {
+      if (mode === "media" && !file && !mediaUrl) throw new Error("Choose a file for the brand cover.");
+      let url = mediaUrl;
+      let type = mediaType;
+      let still = posterUrl;
+      if (mode === "media" && file) {
+        ({ url, type } = await uploadSiteMedia(file));
+        setMediaUrl(url);
+        setMediaType(type);
+        setFile(null);
+      }
+      if (mode === "media" && poster) {
+        still = (await uploadSiteMedia(poster, "image")).url;
+        setPosterUrl(still);
+        setPoster(null);
+      }
+      const parsed = homepageCoverSchema.safeParse(mode === "media"
+        ? { mode, mediaUrl: url, mediaType: type, posterUrl: still || undefined }
+        : { mode });
+      if (!parsed.success) throw new Error("Choose a supported photo, video, or GIF for the cover.");
       const response = await fetch("/api/admin/homepage-cover", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -36,8 +50,9 @@ export function HomepageCoverForm({ initialSettings, available = true }: { initi
       });
       const result = await reportAdminResult(response, "The cover could not be saved.");
       setMessage(result.message);
-    } catch {
-      setMessage(notifyAdminError("The cover could not be saved. Please try again."));
+      if (result.success) resetInputs((key) => key + 1);
+    } catch (error) {
+      setMessage(notifyAdminError(error instanceof Error ? error.message : "The cover could not be saved. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -49,33 +64,31 @@ export function HomepageCoverForm({ initialSettings, available = true }: { initi
         <label>
           Cover mode
           <select value={mode} onChange={(event) => {
-            setMode(event.currentTarget.value as HomepageCoverSettings["mode"]);
+            setMode(event.currentTarget.value as "live" | "media");
             setMessage("");
           }}>
             <option value="live">Live Now</option>
-            <option value="countdown">Coming Soon countdown</option>
             <option value="media">Brand media showcase</option>
           </select>
         </label>
-        {mode === "countdown" && (
-          <label>
-            Launch date and time (UTC)
-            <input type="datetime-local" required value={launchAt} onChange={(event) => setLaunchAt(event.currentTarget.value)} />
-            <span className="form-hint">The cover switches to Live Now at this time.</span>
-          </label>
-        )}
         {mode === "media" && (
           <>
             <label>
-              Cover media URL
-              <input type="url" required maxLength={2048} value={mediaUrl} onChange={(event) => setMediaUrl(event.currentTarget.value)} />
-              <span className="form-hint">Public HTTPS JPG, PNG, WebP, AVIF, GIF, MP4, MOV, or WebM. H.264 MP4 has the widest video support.</span>
+              Upload brand cover
+              <input key={`media-${inputs}`} type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+                onChange={(event) => setFile(event.currentTarget.files?.[0] ?? null)} />
+              <span className="form-hint">{mediaUrl && !file ? "Existing cover stays attached unless you replace it." : "Photo, MP4, WebM, or GIF up to 5 MiB. No URL needed."}</span>
             </label>
             <label>
-              Still image URL (optional)
-              <input type="url" maxLength={2048} value={posterUrl} onChange={(event) => setPosterUrl(event.currentTarget.value)} />
-              <span className="form-hint">JPG, PNG, WebP, or AVIF. Shown when playback is paused or unavailable.</span>
+              Upload a still image (optional)
+              <input key={`poster-${inputs}`} type="file" accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => setPoster(event.currentTarget.files?.[0] ?? null)} />
+              <span className="form-hint">Shown when video is paused or unavailable.</span>
             </label>
+            {(posterUrl || poster) && <button type="button" className="outline-button" onClick={() => {
+              setPosterUrl(""); setPoster(null); resetInputs((key) => key + 1);
+            }}>Remove still image</button>}
+            <p className="form-hint">This is the normal homepage cover. A published Coming Soon countdown takes priority until launch.</p>
           </>
         )}
         <div className="form-actions">

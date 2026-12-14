@@ -15,13 +15,15 @@ import {
 export const dynamic = "force-dynamic";
 
 function HomepageCover({ settings, readAt }: Awaited<ReturnType<typeof getHomepageCover>>) {
+  if (settings.mode === "countdown") {
+    return <CoverCountdown launchAt={settings.launchAt} initialTime={readAt} heading={settings.heading}
+      mediaUrl={settings.mediaUrl} mediaType={settings.mediaType} />;
+  }
   return (
     <section className="collection-hero" aria-label="Garieva Prince latest collection">
       <h1 className="sr-only">Garieva Prince</h1>
-      {settings.mode === "media" && <CoverMedia mediaUrl={settings.mediaUrl} posterUrl={settings.posterUrl} />}
-      {settings.mode === "countdown"
-        ? <CoverCountdown launchAt={settings.launchAt} initialTime={readAt} />
-        : <Link href="/collections" className="hero-collection-link">{settings.mode === "live" ? "Live Now" : "View collection"}</Link>}
+      {settings.mode === "media" && <CoverMedia key={settings.mediaUrl} mediaUrl={settings.mediaUrl} posterUrl={settings.posterUrl} mediaType={settings.mediaType} />}
+      <Link href="/collections" className="hero-collection-link">{settings.mode === "live" ? "Live Now" : "View collection"}</Link>
     </section>
   );
 }
@@ -44,13 +46,13 @@ export default async function HomePage() {
     (block.media_type && block.media_url) || (block.cta_label && block.cta_href));
   const forSection = (section: (typeof active)[number]["section"]) => displayable
     .filter((block) => block.section === section)
-    .map(({ id, headline, subheadline, media_type, media_url, cta_label, cta_href, theme }) => ({
-      id, headline, subheadline, media_type, media_url, cta_label, cta_href, theme,
+    .map(({ id, headline, subheadline, media_type, media_url, cta_label, cta_href, theme, text_alignment, background_color, text_color }) => ({
+      id, headline, subheadline, media_type, media_url, cta_label, cta_href, theme, text_alignment, background_color, text_color,
     }));
   const heroes = forSection("hero");
   const effectiveCover = cover.settings.mode === "countdown" &&
     Date.parse(cover.settings.launchAt) <= cover.readAt
-    ? { ...cover, settings: { mode: "live" as const } }
+    ? { ...cover, settings: cover.fallbackSettings }
     : cover;
   return (
     <>

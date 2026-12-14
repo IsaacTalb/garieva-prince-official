@@ -20,14 +20,16 @@ test("CMS schema replays on existing migrations, preserves legacy media, and enf
   try {
     const root = new URL("../cloudflare/migrations/", import.meta.url);
     const names = (await readdir(root)).filter((name) => name.endsWith(".sql")).sort();
-    for (const name of names.filter((name) => !name.startsWith("0021_"))) {
+    for (const name of names.filter((name) => name < "0021_")) {
       db.exec(await readFile(new URL(name, root), "utf8"));
     }
     db.exec("PRAGMA foreign_keys = ON");
     db.run("INSERT INTO users (id,email) VALUES ('admin-1','staff@example.test')");
     db.run("INSERT INTO products (id,name,slug,price) VALUES ('coat','Coat','coat',100)");
     db.run("INSERT INTO product_media (product_id,object_key) VALUES ('coat','legacy.webp')");
-    db.exec(await readFile(new URL("0021_cms_content_and_activity.sql", root), "utf8"));
+    for (const name of names.filter((name) => name >= "0021_")) {
+      db.exec(await readFile(new URL(name, root), "utf8"));
+    }
     assert.deepEqual(db.exec("SELECT object_key FROM product_media")[0].values, [["legacy.webp"]]);
 
     for (const type of ["image", "video", "gif"]) {
@@ -39,6 +41,13 @@ test("CMS schema replays on existing migrations, preserves legacy media, and enf
 
     db.run("INSERT INTO homepage_content (id,section,headline) VALUES ('announcement','announcement_bar','New drop')");
     assert.deepEqual(db.exec("SELECT media_type,is_active,theme,sort_order FROM homepage_content")[0].values, [[null, 1, "dark", 0]]);
+    assert.deepEqual(db.exec("SELECT text_alignment,background_color,text_color FROM homepage_content")[0].values, [["left", null, null]]);
+    db.run("UPDATE homepage_content SET text_alignment='right', background_color='#FF0077', text_color='#001122'");
+    assert.deepEqual(db.exec("SELECT text_alignment,background_color,text_color FROM homepage_content")[0].values, [["right", "#FF0077", "#001122"]]);
+    assert.throws(() => db.run("UPDATE homepage_content SET text_alignment='justify'"), /CHECK/i);
+    assert.throws(() => db.run("UPDATE homepage_content SET text_color='#12XX56'"), /CHECK/i);
+    db.run("INSERT INTO site_media(id,actor_user_id,media_type,extension) VALUES ('media-1','admin-1','gif','webp')");
+    assert.throws(() => db.run("UPDATE site_media SET extension='mp4' WHERE id='media-1'"), /CHECK/i);
     for (const [start, end] of [["bad", "2026-12-14 04:00:00"], ["2026-12-14 06:00:00", "2026-12-14 04:00:00"]]) {
       assert.throws(() => db.run("INSERT INTO homepage_content (id,section,starts_at,ends_at) VALUES ('bad','hero',?,?)", [start, end]), /CHECK/i);
     }

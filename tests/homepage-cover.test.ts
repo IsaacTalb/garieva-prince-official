@@ -21,3 +21,14 @@ test("homepage cover rejects malformed and unsafe admin settings", () => {
   assert.equal(homepageCoverSchema.safeParse({ mode: "countdown", launchAt: "2026-02-30T12:00:00Z" }).success, false);
   assert.equal(homepageCoverSchema.safeParse({ mode: "live", mediaUrl: "https://media.example.com/cover.mp4" }).success, false);
 });
+
+test("coming soon accepts named countdowns and same-origin uploaded covers only", async () => {
+  const { comingSoonCommandSchema } = await import("../src/schemas/homepage-cover");
+  const settings = { mode: "countdown", heading: "Coming to you soon", launchAt: "2027-01-02T06:00:00Z",
+    mediaUrl: "/media/site-assets/11111111-1111-4111-a111-111111111111.webp", mediaType: "gif" };
+  assert.equal(comingSoonCommandSchema.safeParse({ action: "publish", settings }).success, true);
+  assert.equal(comingSoonCommandSchema.safeParse({ action: "save_draft", settings }).success, true);
+  assert.equal(comingSoonCommandSchema.safeParse({ action: "publish", settings: { ...settings, mediaUrl: "https://outside.invalid/a.webp" } }).success, false);
+  assert.equal(comingSoonCommandSchema.safeParse({ action: "delete" }).success, true);
+  assert.equal(comingSoonCommandSchema.safeParse({ action: "unpublish" }).success, true);
+});

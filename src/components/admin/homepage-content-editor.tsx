@@ -1,5 +1,7 @@
 "use client";
 
+import { uploadSiteMedia } from "./upload-site-media";
+
 import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { LiquidMaterial, glassHostClass } from "@/components/ui/liquid-material";
@@ -25,6 +27,9 @@ type Draft = {
   subheadline: string;
   media_type: HomepageContentMediaType | "";
   media_url: string;
+  text_alignment: "left" | "center" | "right";
+  background_color: string;
+  text_color: string;
   cta_label: string;
   cta_href: string;
   theme: HomepageContentTheme;
@@ -55,7 +60,7 @@ function asIsoDate(value: string): string | null {
 function newDraft(section: HomepageContentSection, sortOrder: number): Draft {
   return {
     section, sort_order: sortOrder, headline: "", subheadline: "", media_type: "", media_url: "",
-    cta_label: "", cta_href: "", starts_at: "", ends_at: "", theme: "dark", is_active: true,
+    cta_label: "", cta_href: "", starts_at: "", ends_at: "", theme: "dark", is_active: true, text_alignment: "center", background_color: "", text_color: "",
   };
 }
 
@@ -64,6 +69,7 @@ function toDraft(row: HomepageContent): Draft {
     id: row.id, section: row.section, headline: row.headline ?? "", subheadline: row.subheadline ?? "",
     media_type: row.media_type ?? "", media_url: row.media_url ?? "", cta_label: row.cta_label ?? "",
     cta_href: row.cta_href ?? "", theme: row.theme, starts_at: localDateTime(row.starts_at),
+    text_alignment: row.text_alignment ?? "center", background_color: row.background_color ?? "", text_color: row.text_color ?? "",
     ends_at: localDateTime(row.ends_at), is_active: row.is_active, sort_order: row.sort_order,
   };
 }
@@ -88,6 +94,7 @@ async function mutate<T>(method: string, body: unknown): Promise<{ success: bool
 export function HomepageContentEditor({ initialContent }: { initialContent: HomepageContent[] }) {
   const [rows, setRows] = useState(initialContent);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<
@@ -125,6 +132,7 @@ export function HomepageContentEditor({ initialContent }: { initialContent: Home
 
   function openEditor(value: Draft) {
     setError("");
+    setMediaFile(null);
     setDraft(value);
     requestAnimationFrame(() => editorRef.current?.focus());
   }
@@ -146,7 +154,9 @@ export function HomepageContentEditor({ initialContent }: { initialContent: Home
       headline: fields.headline.trim() || null,
       subheadline: fields.subheadline.trim() || null,
       media_type: fields.media_type || null,
-      media_url: fields.media_type ? fields.media_url.trim() || null : null,
+      media_url: fields.media_type ? (mediaFile ? "/pending-upload" : fields.media_url.trim() || null) : null,
+      background_color: fields.background_color || null,
+      text_color: fields.text_color || null,
       cta_label: fields.cta_label.trim() || null,
       cta_href: fields.cta_href.trim() || null,
       starts_at: asIsoDate(starts_at),
@@ -156,11 +166,23 @@ export function HomepageContentEditor({ initialContent }: { initialContent: Home
       const issue = result.error.issues[0];
       throw new Error(issue?.path.length ? `${issue.path.join(".")}: ${issue.message}` : "Review the content fields.");
     }
-    if (result.data.media_type && !result.data.media_url) throw new Error("Enter a URL for the selected media type.");
+    if (result.data.media_type && !result.data.media_url) throw new Error("Select a file for the selected media type.");
     if (Boolean(result.data.cta_label) !== Boolean(result.data.cta_href)) throw new Error("Enter both a CTA label and destination, or leave both empty.");
+    if (mediaFile && result.data.media_type) {
+      try {
+        const { url } = await uploadSiteMedia(mediaFile, result.data.media_type);
+        result.data.media_url = url;
+        setDraft((current) => current ? { ...current, media_url: url } : current);
+        setMediaFile(null);
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "The upload failed.";
+        throw new Error(`${message} No homepage changes were saved.`);
+      }
+    }
     const response = await mutate<HomepageContent>(id ? "PATCH" : "POST", id ? { id, values: result.data } : result.data);
     upsert(response.data);
     setDraft(null);
+    setMediaFile(null);
     toast.success(response.message);
   }
 
@@ -229,11 +251,43 @@ export function HomepageContentEditor({ initialContent }: { initialContent: Home
             <label>Headline<input maxLength={200} value={draft.headline} onChange={(event) => setField("headline", event.target.value)} /></label>
             <label>Subheadline<textarea maxLength={500} value={draft.subheadline} onChange={(event) => setField("subheadline", event.target.value)} /></label>
             <label>Media type
-              <select value={draft.media_type} onChange={(event) => setField("media_type", event.target.value as Draft["media_type"])}>
+              <select value={draft.media_type} onChange={(event) => {
+                const next = event.target.value as Draft["media_type"];
+                setMediaFile(null);
+                const original = rows.find((row) => row.id === draft.id);
+                setDraft((value) => value ? { ...value, media_type: next,
+                  media_url: next && next === original?.media_type ? original.media_url ?? "" : "",
+                } : value);
+              }}>
                 <option value="">No media</option><option value="image">Image</option><option value="video">Video</option><option value="gif">GIF</option>
               </select>
             </label>
-            {draft.media_type && <label>Media URL<input maxLength={2048} required placeholder="/media/asset or https://…" value={draft.media_url} onChange={(event) => setField("media_url", event.target.value)} /></label>}
+            {draft.media_type && (
+              <>
+                <label>Upload {draft.media_type === "gif" ? "GIF" : draft.media_type}
+                  <input key={draft.media_type} type="file" accept={draft.media_type === "gif" ? "image/gif" : draft.media_type === "video" ? "video/mp4,video/webm" : "image/jpeg,image/png,image/webp"}
+                    onChange={(event) => setMediaFile(event.currentTarget.files?.[0] ?? null)} />
+                </label>
+                <p className="form-hint">{mediaFile ? `${mediaFile.name} will upload when you save.` : draft.media_url ? "The selected media will be kept unless you replace it or select No media." : "Files up to 5 MiB upload when you save."}</p>
+              </>
+            )}
+            <label>Text alignment
+              <select value={draft.text_alignment} onChange={(event) => setField("text_alignment", event.target.value as Draft["text_alignment"])}>
+                <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+              </select>
+            </label>
+            {(["background_color", "text_color"] as const).map((field) => (
+              <div key={field}>
+                <label>{field === "background_color" ? "Background color" : "Text color"}
+                  <input type="color" value={draft[field] || (field === "background_color" ? "#ffffff" : "#111111")}
+                    onChange={(event) => setField(field, event.currentTarget.value)} />
+                </label>
+                <span className="form-hint">{draft[field] || "Theme default"}</span>
+                <button className="outline-button" type="button" disabled={!draft[field]} onClick={() => setField(field, "")}>
+                  Reset {field === "background_color" ? "background" : "text"} color
+                </button>
+              </div>
+            ))}
             <label>CTA label<input maxLength={100} value={draft.cta_label} onChange={(event) => setField("cta_label", event.target.value)} /></label>
             <label>CTA destination<input maxLength={2048} placeholder="/shop or https://…" value={draft.cta_href} onChange={(event) => setField("cta_href", event.target.value)} /></label>
             <label>Overlay theme
@@ -245,7 +299,8 @@ export function HomepageContentEditor({ initialContent }: { initialContent: Home
             <label>Starts at (local time)<input type="datetime-local" step="0.001" value={draft.starts_at} onChange={(event) => setField("starts_at", event.target.value)} /></label>
             <label>Ends at (local time)<input type="datetime-local" step="0.001" value={draft.ends_at} onChange={(event) => setField("ends_at", event.target.value)} /></label>
             <label>Sort order<input type="number" step={1} required value={Number.isNaN(draft.sort_order) ? "" : draft.sort_order} onChange={(event) => setField("sort_order", event.target.valueAsNumber)} /></label>
-            <label><input type="checkbox" checked={draft.is_active} onChange={(event) => setField("is_active", event.target.checked)} /> Active</label>
+            <label><input type="checkbox" checked={draft.is_active} onChange={(event) => setField("is_active", event.target.checked)} /> Publish on the storefront</label>
+            <p className="form-hint">Published blocks appear automatically during their scheduled dates.</p>
           </fieldset>
           <div className="form-actions">
             <button className="primary-link" type="submit" disabled={busy}>Save content</button>

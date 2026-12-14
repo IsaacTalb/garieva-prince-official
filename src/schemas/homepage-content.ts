@@ -3,6 +3,8 @@ import { z } from "zod";
 export const homepageContentSectionSchema = z.enum(["hero", "announcement_bar", "promo_banner"]);
 export const homepageContentMediaTypeSchema = z.enum(["image", "video", "gif"]);
 export const homepageContentThemeSchema = z.enum(["light", "dark"]);
+export const homepageContentAlignmentSchema = z.enum(["left", "center", "right"]);
+const color = z.string().regex(/^#[0-9a-f]{6}$/i, "Choose a six-digit hex color.").nullish();
 
 const safeUrl = z.string().trim().min(1).max(2048).refine((value) => {
   if ([...value].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 || character === "\\")) {
@@ -23,6 +25,9 @@ const fields = {
   cta_label: z.string().trim().min(1).max(100).nullish(),
   cta_href: safeUrl.nullish(),
   theme: homepageContentThemeSchema,
+  text_alignment: homepageContentAlignmentSchema,
+  background_color: color,
+  text_color: color,
   starts_at: z.iso.datetime({ offset: true }).nullish(),
   ends_at: z.iso.datetime({ offset: true }).nullish(),
   is_active: z.boolean(),
@@ -36,6 +41,7 @@ function isChronological(input: { starts_at?: string | null; ends_at?: string | 
 export const createHomepageContentSchema = z.strictObject({
   ...fields,
   theme: fields.theme.default("dark"),
+  text_alignment: fields.text_alignment.default("left"),
   is_active: fields.is_active.default(true),
   sort_order: fields.sort_order.default(0),
 }).refine(isChronological, { path: ["ends_at"], message: "End time cannot precede start time." });

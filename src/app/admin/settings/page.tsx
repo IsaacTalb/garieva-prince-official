@@ -3,6 +3,7 @@ import { requireAdminPage } from "@/lib/auth/session";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { isDatabaseConfigured } from "@/lib/db/d1/client";
 import { getHomepageCover } from "@/lib/db/d1/homepage-cover";
+import { ComingSoonForm } from "@/components/admin/coming-soon-form";
 import { HomepageCoverForm } from "@/components/admin/homepage-cover-form";
 import { CircleAlert } from "lucide-react";
 
@@ -13,7 +14,8 @@ export default async function AdminSettingsPage() {
   await requireAdminPage();
 
   const cover = await getHomepageCover().catch(() => ({
-    settings: { mode: "live" as const },
+    fallbackSettings: { mode: "live" as const },
+    comingSoon: { available: false, draft: null },
     available: false,
   }));
 
@@ -41,7 +43,8 @@ export default async function AdminSettingsPage() {
             </div>
           </div>
         )}
-        <HomepageCoverForm initialSettings={cover.settings} available={cover.available} />
+        <HomepageCoverForm initialSettings={cover.fallbackSettings} available={cover.available} />
+        <ComingSoonForm initial={cover.comingSoon.draft} available={cover.comingSoon.available} />
       </section>
     </>
   );

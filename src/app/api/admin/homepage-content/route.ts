@@ -2,6 +2,8 @@ import { z } from "zod";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { isCrossOriginWrite } from "@/lib/auth/request-origin";
 import { createAdminActivityLog } from "@/lib/db/d1/activity_log";
+import { assertSiteAssetReady } from "@/lib/admin/site-media";
+import { MediaError } from "@/lib/admin/product-gallery-validation";
 import {
   createHomepageContent,
   deleteHomepageContent,
@@ -54,7 +56,7 @@ async function logSuccess(
 }
 
 function handleError(error: unknown) {
-  if (error instanceof AccessError) return reply(false, error.message, null, error.status);
+  if (error instanceof AccessError || error instanceof MediaError) return reply(false, error.message, null, error.status);
   if (error instanceof Error && /CHECK constraint failed/i.test(error.message)) {
     return reply(false, "The update violates a content or scheduling rule. Check the start and end times.", null, 409);
   }
@@ -84,6 +86,9 @@ export async function POST(request: Request) {
     const actor = await requireAdmin();
     const parsed = createHomepageContentSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return reply(false, validationMessage(parsed.error), null, 400);
+    const { media_type, media_url } = parsed.data;
+    if (Boolean(media_type) !== Boolean(media_url)) throw new MediaError("Choose a media type and upload a matching file.", 400);
+    if (media_type && media_url) await assertSiteAssetReady(media_url, media_type);
     const row = await createHomepageContent(parsed.data);
     return await logSuccess(actor.id, "created", row.id, `Created ${row.section} block`, "Content block created.", row, 201);
   } catch (error) { return handleError(error); }
@@ -96,6 +101,17 @@ export async function PATCH(request: Request) {
     const parsed = patchSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return reply(false, validationMessage(parsed.error), null, 400);
     if (Object.keys(parsed.data.values).length === 0) return reply(false, "Provide a value to update.", null, 400);
+    const values = parsed.data.values;
+    if (values.media_url !== undefined || values.media_type !== undefined) {
+      const previous = await getHomepageContentById(parsed.data.id);
+      if (!previous) return reply(false, "Content block not found.", null, 404);
+      const url = values.media_url === undefined ? previous.media_url : values.media_url;
+      const type = values.media_type === undefined ? previous.media_type : values.media_type;
+      if (url !== previous.media_url || type !== previous.media_type) {
+        if (Boolean(url) !== Boolean(type)) throw new MediaError("Choose a media type and upload a matching file.", 400);
+        if (url && type) await assertSiteAssetReady(url, type);
+      }
+    }
     const row = await updateHomepageContent(parsed.data.id, parsed.data.values);
     if (!row) return reply(false, "Content block not found.", null, 404);
     return await logSuccess(actor.id, "updated", row.id, `Updated ${row.section} block`, "Content block updated.", row);

@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { CSSProperties } from "react";
 import type { HomepageContent } from "@/lib/db/d1/homepage_content";
+import { siteAssetStill } from "@/schemas/site-media";
 import styles from "./homepage-content.module.css";
 
-type Block = Pick<HomepageContent, "id" | "headline" | "subheadline" | "media_type" | "media_url" | "cta_label" | "cta_href" | "theme">;
+type Block = Pick<HomepageContent, "id" | "headline" | "subheadline" | "media_type" | "media_url" | "cta_label" | "cta_href" | "theme" |
+  "text_alignment" | "background_color" | "text_color">;
 const motionQuery = "(prefers-reduced-motion: reduce)";
 const rotateAfterMs = 6500;
 
@@ -21,6 +24,24 @@ function prefersReducedMotion() {
 const assumeReducedMotion = () => true;
 const hasMotion = (block: Block) => Boolean(block.media_url && (block.media_type === "video" || block.media_type === "gif"));
 
+function blockStyle(block: Block) {
+  const hex = /^#[0-9a-f]{6}$/i;
+  const cover = block.background_color && hex.test(block.background_color) ? block.background_color : undefined;
+  let text = block.text_color && hex.test(block.text_color) ? block.text_color : undefined;
+  if (cover && !text) {
+    const [red, green, blue] = [1, 3, 5].map((offset) => {
+      const s = Number.parseInt(cover.slice(offset, offset + 2), 16) / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    text = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179 ? "#000000" : "#ffffff";
+  }
+  return {
+    "--block-cover": cover,
+    "--block-overlay": cover,
+    "--block-text": text,
+  } as CSSProperties;
+}
+
 function Media({ block, running, eager = false }: { block: Block; running: boolean; eager?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
 
@@ -32,13 +53,14 @@ function Media({ block, running, eager = false }: { block: Block; running: boole
   }, [running, block.media_url]);
 
   if (!block.media_url || !block.media_type) return null;
+  const still = block.media_type === "gif" && !running ? siteAssetStill(block.media_url) : null;
   return (
     <div className={styles.mediaFrame} aria-hidden="true">
       {block.media_type === "video" ? (
         <video ref={video} className={styles.media} src={block.media_url} muted autoPlay={running} loop playsInline preload={running ? "metadata" : "none"} />
-      ) : block.media_type === "image" || running ? (
+      ) : block.media_type === "image" || running || still ? (
         // eslint-disable-next-line @next/next/no-img-element -- CMS accepts external URLs and must preserve animated GIFs.
-        <img className={styles.media} src={block.media_url} alt="" loading={eager ? "eager" : "lazy"} decoding="async" />
+        <img className={styles.media} src={still ?? block.media_url} alt="" loading={eager ? "eager" : "lazy"} decoding="async" />
       ) : null}
     </div>
   );
@@ -92,6 +114,7 @@ export function HomepageHeroes({ blocks }: { blocks: Block[] }) {
       <h1 className="sr-only">Garieva Prince</h1>
       {blocks.map((block, position) => (
         <article className={`${styles.slide} ${styles[block.theme]}`} data-visible={position === active}
+          data-alignment={block.text_alignment} style={blockStyle(block)}
           aria-hidden={position !== active} inert={position !== active} key={block.id}>
           <Media block={block} running={canAnimate && position === active} eager={position === 0} />
           <Overlay block={block} />
@@ -117,7 +140,8 @@ function SecondaryBlock({ block, small }: { block: Block; small?: boolean }) {
   const reducedMotion = useSyncExternalStore(subscribeToMotion, prefersReducedMotion, assumeReducedMotion);
   const [paused, setPaused] = useState(false);
   return (
-    <article className={`${small ? styles.announcement : styles.promo} ${styles[block.theme]}`}>
+    <article className={`${small ? styles.announcement : styles.promo} ${styles[block.theme]}`}
+      data-alignment={block.text_alignment} style={blockStyle(block)}>
       <Media block={block} running={!reducedMotion && !paused} />
       {small ? (
         <div className={styles.announcementCopy}>
