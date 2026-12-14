@@ -1,3 +1,4 @@
+import { isProductAssetKey, isProductImageKey, productImagePath, publishedProductKey } from "@/lib/r2/public-product-assets";
 import type { ProductImage } from "@/lib/db/d1/product_images";
 
 export type DetailMedia = Pick<
@@ -13,14 +14,6 @@ export function colorKey(value: string | null): string {
  * Public detail data must not include admin previews, signed object URLs or arbitrary
  * origins. The managed public R2 prefix is the only external source accepted here.
  */
-const publicProductKeyPattern = /^(?:product|garieva-prince\/media\/products)\/([a-z0-9_-]+)\/([a-z0-9_.\/-]+\.(?:png|jpe?g|webp|avif|gif|mp4|webm|img))$/i;
-
-function validPublicProductKey(key: string, productId?: string) {
-  const match = publicProductKeyPattern.exec(key);
-  return Boolean(match && (!productId || match[1] === productId) &&
-    !key.split("/").some((part) => !part || part === "." || part === ".."));
-}
-
 export function publicProductAssetUrl(value: string | null, publicBase: string | undefined, productId?: string) {
   if (!value || /[\\\u0000-\u001f\u007f]/u.test(value)) return null;
   try {
@@ -39,22 +32,32 @@ export function publicProductAssetUrl(value: string | null, publicBase: string |
         parsed.protocol !== "https:" || parsed.origin !== base.origin ||
         parsed.username || parsed.password || parsed.search || parsed.hash || !parsed.pathname.startsWith(prefix)) return null;
     const path = decodeURIComponent(parsed.pathname.slice(prefix.length));
-    return validPublicProductKey(path, productId) ? parsed.href : null;
+    return isProductAssetKey(path, productId) ? parsed.href : null;
   } catch {
     return null;
   }
+}
+
+// Managed photos are served from the public bucket through the storefront.
+// The stored origin can be an R2 API endpoint rather than a public CDN.
+export function storefrontProductImage(value: string | null, publicBase: string | undefined, productId: string) {
+  if (!value) return null;
+  const key = publishedProductKey(value, publicBase, productId);
+  if (key && isProductImageKey(key)) return productImagePath(productId, key);
+  return value.startsWith("/") ? publicProductAssetUrl(value, publicBase, productId) : null;
 }
 
 export function publicProductGallery(rows: ProductImage[], publicBase: string | undefined): DetailMedia[] {
   return [...rows]
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order || a.id.localeCompare(b.id))
     .flatMap((row) => {
-      const url = publicProductAssetUrl(row.url, publicBase, row.product_id);
+      const url = row.media_type === "video" ? publicProductAssetUrl(row.url, publicBase, row.product_id)
+        : storefrontProductImage(row.url, publicBase, row.product_id);
       if (!url) return [];
       return [{
         id: row.id,
         url,
-        thumbnail_url: publicProductAssetUrl(row.thumbnail_url, publicBase, row.product_id),
+        thumbnail_url: storefrontProductImage(row.thumbnail_url, publicBase, row.product_id),
         alt_text: row.alt_text,
         media_type: row.media_type,
         color_variant: row.color_variant,
@@ -65,7 +68,9 @@ export function publicProductGallery(rows: ProductImage[], publicBase: string | 
 type LegacyProductAsset = { object_key: string; alt_text: string | null };
 
 export function legacyProductAssetUrl(key: string, publicBase: string | undefined, productId: string) {
-  if (!publicBase || !validPublicProductKey(key, productId)) return null;
+  if (!isProductAssetKey(key, productId)) return null;
+  if (isProductImageKey(key)) return productImagePath(productId, key);
+  if (!publicBase) return null;
   return publicProductAssetUrl(`${publicBase.replace(/\/$/, "")}/${key}`, publicBase, productId);
 }
 

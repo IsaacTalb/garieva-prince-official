@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { registeredProductImage } from "../src/lib/r2/public-product-assets";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
 import { colorwayContrast, combinedProductGallery, mediaForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
@@ -81,6 +82,23 @@ test("detail merges existing public uploads with CMS photos, without exposing dr
     { object_key: "cms-product-private/p1/secret.webp", alt_text: null },
     { object_key: "product/p1/sub/../file.webp", alt_text: null },
   ], base, "p1");
-  assert.deepEqual(rows.map(({ url }) => url), [`${base}/product/p1/cover.webp`, `${base}/${older}`, `${base}/${next}`]);
+  assert.deepEqual(rows.map(({ url }) => url), ["product/p1/cover.webp", older, next].map(key => `/media/product-assets/p1/${key}`));
   assert.equal(rows[1].alt_text, "Legacy photo");
+});
+
+
+test("public photo delivery only serves exact registered images, not drafts, unrelated or unattached objects", () => {
+  const image = "product/p1/normalized.webp";
+  const poster = "product/p1/poster.webp";
+  const legacy = "garieva-prince/media/products/p1/legacy.img";
+  const draft = asset("draft", { url: "/api/admin/products/p1/images/id/file", thumbnail_url: `${base}/${poster}` });
+  const published = asset("photo", { url: `${base}/${image}`, thumbnail_url: `${base}/${poster}` });
+  assert.equal(registeredProductImage("p1", image, base, [published], []), true);
+  assert.equal(registeredProductImage("p1", poster, base, [published], []), true);
+  assert.equal(registeredProductImage("p1", poster, base, [draft], []), false);
+  assert.equal(registeredProductImage("p2", image, base, [published], []), false);
+  assert.equal(registeredProductImage("p1", image, base, [], []), false);
+  assert.equal(registeredProductImage("p1", legacy, undefined, [], [{ object_key: legacy }]), true);
+  assert.equal(registeredProductImage("p1", "cms-product-private/p1/private.webp", base, [], [{ object_key: "cms-product-private/p1/private.webp" }]), false);
+  assert.equal(registeredProductImage("p1", image, base, [asset("signed", { url: `${base}/${image}?signature=secret` })], []), false);
 });

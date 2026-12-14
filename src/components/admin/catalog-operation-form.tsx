@@ -4,6 +4,7 @@ import { notifyAdminError, reportAdminResult } from "@/components/admin/report-a
 
 import styles from "./catalog-forms.module.css";
 import { useRouter } from "next/navigation";
+import { catalogHandleBase } from "@/lib/admin/catalog-handle";
 import { useState, type FormEvent } from "react";
 
 type Props = { action: "create_category" } | { action: "product_stock" | "variant_stock"; id: string; stock: number };
@@ -13,12 +14,13 @@ export function CatalogOperationForm(props: Props) {
   const [message, setMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
   const [pending, setPending] = useState(false);
+  const [name, setName] = useState("");
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const payload = props.action === "create_category"
-      ? { action: props.action, name: form.get("name"), slug: form.get("slug") }
+      ? { action: props.action, name: form.get("name") }
       : { action: props.action, id: props.id, stock: Number(form.get("stock")) };
     const element = event.currentTarget;
     setMessage("");
@@ -34,7 +36,7 @@ export function CatalogOperationForm(props: Props) {
       setMessage(result.message);
       setMessageIsError(!result.success);
       if (!result.success) return;
-      if (props.action === "create_category") element.reset();
+      if (props.action === "create_category") { element.reset(); setName(""); }
       router.refresh();
     } catch {
       setMessage(notifyAdminError("Could not save. Please try again."));
@@ -48,10 +50,10 @@ export function CatalogOperationForm(props: Props) {
     <form className={`admin-operation-form ${props.action === "create_category" ? styles.panel : styles.compact}`} onSubmit={save} aria-busy={pending}>
       {props.action === "create_category" ? (
         <>
-          <header><h2>Create category</h2><p>Give this storefront category a display name and a stable URL handle.</p></header>
+          <header><h2>Create category</h2><p>Enter a display name. A stable URL handle is generated automatically.</p></header>
           <fieldset className={styles.group}><legend>Category details</legend><div className={styles.grid}>
-            <label>Category name<input name="name" required maxLength={100} /></label>
-            <label>URL handle<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" /><small>Lowercase letters, numbers and hyphens only.</small></label>
+            <label>Category name<input name="name" required maxLength={100} value={name} onChange={(event) => setName(event.currentTarget.value)} /></label>
+            <p><strong>URL handle</strong> <code>{name.trim() ? catalogHandleBase(name) : "Enter a name"}</code><small>A number is added if this handle is already in use.</small></p>
           </div></fieldset>
         </>
       ) : (

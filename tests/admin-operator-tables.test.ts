@@ -93,3 +93,22 @@ test("bulk catalog visibility is non-destructive and logs only changed records",
   const audit = await db`SELECT action FROM audit_logs WHERE actor_user_id = 'table-operator'`;
   assert.deepEqual(audit, [{ action: "visibility_updated" }]);
 });
+
+test("catalog removal retains products with dependencies and archives campaigns", async (context) => {
+  const { removeCatalogRecord } = await import("../src/lib/admin/catalog-remove");
+  const { db, sqlite } = await fixture();
+  context.after(() => sqlite.close());
+  await db`INSERT INTO users (id,email) VALUES ('remover','remover@example.test')`;
+  await db`INSERT INTO products (id,name,slug,price,is_active) VALUES
+    ('unused','Unused','unused',1,0),('used','Used','used',2,0)`;
+  await db`INSERT INTO product_variants(id,product_id) VALUES ('ref','used')`;
+  assert.equal(await removeCatalogRecord(db, "remover", {resource:"products", id:"used"}), null);
+  assert.deepEqual(await removeCatalogRecord(db, "remover", {resource:"products", id:"unused"}), {entity:"product", archived:false});
+  await db`INSERT INTO categories(id, name, slug, is_active) VALUES ('category-test','Test','category-test',0)`;
+  assert.deepEqual(await removeCatalogRecord(db, "remover", {resource:"categories",id:"category-test"}), {entity:"category", archived:false});
+  await db`INSERT INTO drops(id, name, slug, status) VALUES ('drop-test','Drop','drop-test','scheduled')`;
+  assert.deepEqual(await removeCatalogRecord(db, "remover", {resource:"drops",id:"drop-test"}), {entity:"drop", archived:true});
+  assert.deepEqual(await db`SELECT status FROM drops WHERE id='drop-test' AND deleted_at IS NOT NULL`, [{status:"archived"}]);
+  const [log] = await db`SELECT count(*) AS count FROM admin_activity_log WHERE admin_user_id='remover'`;
+  assert.equal(log?.count, 3);
+});

@@ -316,3 +316,26 @@ test("variant color swatches inherit and update across sizes of one product only
     sqlite.close();
   }
 });
+
+test("catalog generates collision-safe handles and preserves them when names change", async () => {
+  const { database, query, sqlite } = await createDatabase();
+  try {
+    const create = { action: "product", name: "Café Coat", description: "", price: 100, active: true } as const;
+    for (const id of ["first", "second", "third"]) {
+      assert.equal(await saveCatalogOperation(database, "staff", parseCatalogInput(create), id), true);
+    }
+    assert.deepEqual(query("SELECT slug FROM products ORDER BY slug").map(row => row.slug), [
+      "cafe-coat", "cafe-coat-1", "cafe-coat-2",
+    ]);
+    assert.equal(await saveCatalogOperation(database, "staff", parseCatalogInput({
+      ...create, id: "second", name: "A different name", slug: "attempted-override",
+    })), true);
+    assert.equal(query("SELECT slug FROM products WHERE id='second'")[0].slug, "cafe-coat-1");
+    assert.equal(await saveCatalogOperation(database, "staff", parseCatalogInput({
+      action: "campaign", table: "drops", name: "Winter 2026", description: "", status: "scheduled", opensAt: "2026-12-01T00:00:00Z",
+    })), true);
+    assert.equal(query("SELECT slug FROM drops")[0].slug, "winter-2026");
+  } finally {
+    sqlite.close();
+  }
+});

@@ -24,14 +24,14 @@ export async function POST(request: Request) {
           case "campaign":
           case "product":
             return parsed.data.id
-              ? "The record no longer exists or its slug is already in use."
-              : "That slug is already in use.";
+              ? "The record no longer exists."
+              : "Could not allocate a URL handle for this record.";
           case "assignment":
             return "No assignment changed. Check that the campaign and product exist and that the assignment is not already present.";
           case "variant":
             return "No change made. Check that the product and variant exist.";
           case "category":
-            return "No change made. Check that the category exists and its slug is unique.";
+            return "No change made. Check that the category exists.";
           case "delete_variant":
             return "This variant has stock, history, or active references and cannot be deleted. Hide it instead.";
           case "grant_role":

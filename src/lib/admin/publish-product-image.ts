@@ -1,11 +1,11 @@
 import "server-only";
-import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDatabase } from "@/lib/db/d1/client";
 import { getProductImageById } from "@/lib/db/d1/product_images";
 import { getR2, getR2Configuration } from "@/lib/r2/client";
 import { maxProductAssetBytes, MediaError, previewPath } from "./product-gallery-validation";
-import { confirmPublicPhoto, normalizeProductImage, publicationPlan, type ProductImageTransforms } from "./product-image-transform";
+import { normalizeProductImage, publicationPlan, type ProductImageTransforms } from "./product-image-transform";
 
 export async function publishProductImageDraft(productId: string, imageId: string, actorId: string, productName: string) {
   const db = getDatabase();
@@ -57,9 +57,15 @@ export async function publishProductImageDraft(productId: string, imageId: strin
       ContentType: "image/webp", ContentLength: body.byteLength,
       CacheControl: "public, max-age=31536000, immutable",
     }));
-    await Promise.all([put(plan.key, output), plan.poster && poster ? put(plan.poster.key, poster) : null]);
+    const save = async (key: string, body: Uint8Array) => {
+      await put(key, body);
+      const stored = await r2.send(new HeadObjectCommand({ Bucket: config.R2_PUBLIC_BUCKET_NAME, Key: key }));
+      if (stored.ContentType !== "image/webp" || stored.ContentLength !== body.byteLength) {
+        throw new Error("Processed public photo could not be verified");
+      }
+    };
+    await Promise.all([save(plan.key, output), plan.poster && poster ? save(plan.poster.key, poster) : null]);
   } catch { throw new MediaError("Could not save the processed photo to public media. The original is still private.", 503); }
-  await Promise.all([confirmPublicPhoto(plan.url), plan.poster ? confirmPublicPhoto(plan.poster.url) : null]);
 
   // Update the existing row in place to preserve order, primary status, tags and alt text.
   // D1 executes the guarded audit and update together. A duplicate retry does not audit twice.

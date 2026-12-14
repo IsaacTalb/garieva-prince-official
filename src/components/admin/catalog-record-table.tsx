@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { LiquidMaterial, glassHostClass } from "@/components/ui/liquid-material";
 import styles from "./record-table.module.css";
+import { CatalogRemoveButton } from "./catalog-remove-button";
 import { CatalogEditor } from "@/components/admin/catalog-editor";
 import { CatalogOperationForm } from "@/components/admin/catalog-operation-form";
 import type { AdminSection } from "@/lib/admin/operations";
@@ -158,6 +159,9 @@ export function CatalogRecordTable({
                             <button type="button" className={styles.button} disabled={saving} onClick={() => confirmChange(Number(record.is_active) !== 1, [id])}>
                               {Number(record.is_active) === 1 ? "Hide" : "Make visible"}
                             </button>
+                          )}
+                          {(section === "products" || section === "categories" || section === "collections" || section === "drops") && (
+                            <CatalogRemoveButton resource={section} id={id} />
                           )}
                           {(editAction !== "revoke_role" || record.role !== "super_admin") && (
                             <CatalogEditor action={editAction} table={campaign} record={record} products={products} />

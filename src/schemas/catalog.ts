@@ -35,7 +35,7 @@ export const publicProductSchema = z.object({
   name: z.string(),
   slug: slugSchema,
   description: z.string(),
-  image_url: z.url().nullable().default(null),
+  image_url: z.union([z.url(), z.string().regex(/^\/(?:media|images|products)\/[a-z0-9_./ -]+$/i)]).nullable().default(null),
   image_alt: z.string().nullable().default(null),
 });
 export type PublicProduct = z.infer<typeof publicProductSchema>;

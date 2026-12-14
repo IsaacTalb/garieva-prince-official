@@ -1,5 +1,6 @@
 import { adminError, adminMutation } from "@/lib/admin/api-response";
 import { z } from "zod";
+import { allocateCatalogHandleSql, catalogHandleBase } from "@/lib/admin/catalog-handle";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
 
@@ -11,7 +12,7 @@ const operation = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("create_category"),
     name: z.string().trim().min(1).max(100),
-    slug: z.string().trim().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+    slug: z.string().max(100).optional(),
   }),
 ]);
 
@@ -27,18 +28,18 @@ export async function POST(request: Request) {
       const categoryId = crypto.randomUUID();
       const [created] = await db.batch([
         {
-          query: "INSERT INTO categories (id, name, slug) VALUES (?, ?, ?) ON CONFLICT(slug) DO NOTHING",
-          params: [categoryId, input.name, input.slug],
+          query: `${allocateCatalogHandleSql("categories")} INSERT INTO categories (id, name, slug) SELECT ?, ?, handle FROM available_handle`,
+          params: [catalogHandleBase(input.name), categoryId, input.name],
         },
         {
           query: `
             INSERT INTO audit_logs (id, actor_user_id, entity_type, entity_id, action, after_json)
-            SELECT ?, ?, 'category', id, 'category_created', ? FROM categories WHERE id = ?
+            SELECT ?, ?, 'category', id, 'category_created', json_object('name', name, 'slug', slug) FROM categories WHERE id = ?
           `,
-          params: [crypto.randomUUID(), admin.id, JSON.stringify({ name: input.name, slug: input.slug }), categoryId],
+          params: [crypto.randomUUID(), admin.id, categoryId],
         },
       ]);
-      if (!created) return adminError("That category slug already exists.", 409);
+      if (!created) return adminError("Could not allocate a URL handle for this category.", 409);
       return adminMutation({
         admin_user_id: admin.id, action: "created", entity_type: "category", entity_id: categoryId,
         summary: "Created a catalog category.",

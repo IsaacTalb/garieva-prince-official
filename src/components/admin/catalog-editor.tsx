@@ -4,6 +4,7 @@ import { notifyAdminError, reportAdminResult } from "@/components/admin/report-a
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { catalogHandleBase } from "@/lib/admin/catalog-handle";
 import { Dialog } from "@/components/ui/interactive";
 import { CatalogCreateAssetField, ProductUploadField } from "./catalog-create-asset";
 import { runProductUploads, stageCreatedCatalogAsset, type ProductUpload } from "./catalog-create-asset-queue";
@@ -32,6 +33,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
   const [confirmation, setConfirmation] = useState<Record<string, unknown> | null>(null);
   const text = (key: string) => String(record?.[key] ?? "");
   const statusValue = text("status");
+  const [handleName, setHandleName] = useState(() => String(record?.name ?? ""));
   const campaignStatuses = table === "drops"
     ? record
       ? ["draft", "published", "scheduled", "active", "closed", "archived"]
@@ -52,7 +54,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
     drop: "Prepare the storefront listing and specify its release time.",
     collection: "Set up a storefront grouping for related products.",
     variant: "Define the color and size for an existing product. Set quantity in Inventory.",
-    category: "Edit the name, URL handle and visibility of this category.",
+    category: "Edit the name and visibility of this category.",
   };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -63,17 +65,17 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
     let payload: Record<string, unknown> = { action, id };
     switch (action) {
       case "category":
-        payload = { ...payload, name: read("name"), slug: read("slug"), active: form.has("active") };
+        payload = { ...payload, name: read("name"), active: form.has("active") };
         break;
       case "campaign":
-        payload = { ...payload, table, name: read("name"), slug: read("slug"), description: read("description"),
+        payload = { ...payload, table, name: read("name"), description: read("description"),
           status: read("status"), opensAt: read("opensAt") ? read("opensAt") + ":00Z" : undefined };
         break;
       case "assignment":
         payload = { ...payload, table, productId: read("productId"), remove: form.has("remove") };
         break;
       case "product":
-        payload = { ...payload, name: read("name"), slug: read("slug"), description: read("description"),
+        payload = { ...payload, name: read("name"), description: read("description"),
           price: Number(read("price")), active: form.has("active") };
         break;
       case "variant":
@@ -161,8 +163,10 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
         </header>
         {!createdProductId && <>
         {["campaign", "product", "category"].includes(action) && <fieldset className={styles.group}><legend>Storefront details</legend><div className={styles.grid}>
-          <label>Name<input name="name" required maxLength={100} defaultValue={text("name")} /></label>
-          <label>URL handle<input name="slug" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={text("slug")} /><small>Lowercase letters, numbers and hyphens only.</small></label>
+          <label>Name<input name="name" required maxLength={100} defaultValue={text("name")} onChange={(event) => setHandleName(event.currentTarget.value)} /></label>
+          <p><strong>URL handle</strong> <code>{record ? text("slug") : handleName.trim() ? catalogHandleBase(handleName) : "Enter a name"}</code>
+            <small>{record ? "The current URL stays the same when renamed." : "A number is added if this handle is already in use."}</small>
+          </p>
           {action !== "category" && <label className={styles.wide}>Description <small>Optional</small><textarea name="description" maxLength={2000} defaultValue={text("description")} /></label>}
         </div></fieldset>}
         {action === "campaign" && <fieldset className={styles.group}><legend>Publishing</legend><div className={styles.grid}>
@@ -177,7 +181,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
             {products.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select></label>}
         {action === "assignment" && <label><input type="checkbox" name="remove" /> Remove assignment</label>}
-        {action === "variant" && <fieldset className={styles.group}><legend>Variant options</legend><div className={styles.grid}>
+        {action === "variant" && <fieldset className={styles.group}><legend>Variant options</legend><p>Inventory variants use their product’s URL handle.</p><div className={styles.grid}>
           <label>Size<input name="size" maxLength={50} defaultValue={text("size")} /></label>
           <label>Colorway name<input name="color" maxLength={50} defaultValue={text("color_name")} placeholder="e.g. Midnight Blue" /></label>
           <label>Custom swatch (hex)<input value={colorHex} onChange={(event) => setColorHex(event.currentTarget.value)} maxLength={7} pattern="#[0-9a-fA-F]{6}" placeholder={text("color_hex") || "#222222"} /><small>Optional. An override applies to every size with this colorway name.</small></label>

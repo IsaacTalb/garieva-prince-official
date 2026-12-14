@@ -6,6 +6,7 @@ import { MediaMetadataEditor } from "@/components/admin/media/media-metadata-edi
 import { ProductGalleryManager } from "@/components/admin/media/product-gallery-manager";
 import { R2MediaLibrary } from "@/components/admin/media/r2-media-library";
 import { notFound } from "next/navigation";
+import { CatalogRemoveButton } from "@/components/admin/catalog-remove-button";
 import { CatalogEditor } from "@/components/admin/catalog-editor";
 import { requireAdminPage } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
@@ -32,6 +33,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
       </PageIntro>
       <section className="page-content admin-product-editor">
         <CatalogEditor action="product" record={record} open />
+        <div><CatalogRemoveButton resource="products" id={id} afterHref="/admin/products" /></div>
         {record && (
           <>
             <ProductGalleryManager productId={id} colorways={colorways} />
@@ -46,6 +48,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
                     <strong>{String(variant.size ?? "Standard")} / {String(variant.color_name ?? "Standard")}</strong>
                     <p>{Number(variant.stock) === 0 ? "Sold out" : `${Number(variant.stock).toLocaleString("en-US")} in stock`} · {Number(variant.is_active) === 1 ? "Visible in shop" : "Hidden"}</p>
                     <CatalogEditor action="variant" record={variant} />
+                    {Number(variant.stock) === 0 && <CatalogEditor action="delete_variant" record={variant} />}
                     <CatalogOperationForm action="variant_stock" id={String(variant.id)} stock={Number(variant.stock)} />
                   </li>
                 ))}

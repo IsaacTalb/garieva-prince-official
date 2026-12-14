@@ -11,7 +11,7 @@ export const adminSections = {
   collections: { title: "Collections", columns: ["Name", "Slug", "Status"], table: "collections" },
   drops: { title: "New Drops", columns: ["Name", "Status", "Opens"], table: "drops" },
   products: { title: "Products", columns: ["Name", "Slug", "Price (MMK)", "Stock", "Visibility"], table: "products" },
-  inventory: { title: "Inventory", columns: ["Product", "Variant", "Stock", "Visibility"], table: "product_variants" },
+  inventory: { title: "Inventory", columns: ["Product", "URL handle", "Variant", "Stock", "Visibility"], table: "product_variants" },
   customers: { title: "Customers", columns: ["Name", "Email", "Verified at"], table: "users" },
   payments: { title: "Payments", columns: ["Order", "Method", "Amount (MMK)", "Status"], table: "payments" },
   admins: { title: "Admins", columns: ["Email", "Role"], table: "admins" },
@@ -26,7 +26,7 @@ const recordSelect: Record<AdminSection, string> = {
   collections: `SELECT id, name, slug, status, description FROM collections WHERE deleted_at IS NULL`,
   drops: `SELECT id, name, status, opens_at, slug, description FROM drops WHERE deleted_at IS NULL`,
   products: `SELECT id, name, slug, price, stock, CASE is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility, description, is_active FROM products`,
-  inventory: `SELECT variant.id, product.name, trim(COALESCE(variant.color_name, '') || ' ' || COALESCE(variant.size, '')) AS variant,
+  inventory: `SELECT variant.id, product.name, product.slug, trim(COALESCE(variant.color_name, '') || ' ' || COALESCE(variant.size, '')) AS variant,
              variant.stock, CASE variant.is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility,
              variant.is_active, variant.product_id, variant.size, variant.color_name, variant.color_hex, variant.price
       FROM product_variants variant JOIN products product ON product.id = variant.product_id`,
@@ -73,13 +73,13 @@ export type RecordQuery = z.infer<typeof recordQuerySchema>;
 const searchColumns: Record<AdminSection, readonly string[]> = {
   categories: ["name", "slug"], collections: ["name", "slug", "status"],
   drops: ["name", "slug", "status"], products: ["name", "slug"],
-  inventory: ["name", "variant"], customers: ["name", "email"],
+  inventory: ["name", "slug", "variant"], customers: ["name", "email"],
   payments: ["order_number", "status"], admins: ["email", "role"],
   users: ["name", "email"], transfers: ["serial_number", "status"],
 };
 export const recordSorts: Record<AdminSection, readonly string[]> = {
   categories: ["name", "slug", "visibility", "id"], collections: ["name", "slug", "status", "id"], drops: ["name", "status", "opens_at", "id"],
-  products: ["name", "slug", "price", "stock", "visibility", "id"], inventory: ["name", "stock", "price", "visibility", "id"],
+  products: ["name", "slug", "price", "stock", "visibility", "id"], inventory: ["name", "slug", "stock", "price", "visibility", "id"],
   customers: ["name", "id"], payments: ["name", "amount", "status", "id"], admins: ["name", "id"],
   users: ["name", "created_at", "id"], transfers: ["name", "created_at", "status", "id"],
 };

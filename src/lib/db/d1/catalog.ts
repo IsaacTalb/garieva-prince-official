@@ -1,7 +1,7 @@
 import "server-only";
 import { getDatabase } from "./client";
 import { publicProductSchema, type PublicProduct } from "@/schemas/catalog";
-import { legacyProductAssetUrl, publicProductAssetUrl } from "@/components/storefront/product-detail-data";
+import { legacyProductAssetUrl, storefrontProductImage } from "@/components/storefront/product-detail-data";
 
 const isStillAsset = (url: string) => /\.(?:jpe?g|png|webp|avif|img)$/i.test(url);
 
@@ -33,7 +33,7 @@ async function firstPublishedMedia(ids: string[]) {
   const id = String(row.product_id);
   if (picked.has(id)) continue;
   const variants = row.media_type === "image" ? [row.thumbnail_url, row.url] : [row.thumbnail_url];
-  const url = variants.map((asset) => publicProductAssetUrl(typeof asset === "string" ? asset : null, publicBase, id))
+  const url = variants.map((asset) => storefrontProductImage(typeof asset === "string" ? asset : null, publicBase, id))
     .find((asset) => asset && isStillAsset(asset));
   if (!url) continue;
   media.set(id, { image_url: url, image_alt: typeof row.alt_text === "string" ? row.alt_text : null });

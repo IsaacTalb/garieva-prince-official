@@ -20,12 +20,9 @@ export async function HomeFloatingShowcase() {
   return (
     <section className={styles.showcase} aria-labelledby="home-showcase-title">
       <header className={styles.header}>
-        <div>
-          <p className={styles.eyebrow}>Garieva Prince / Selected pieces</p>
-          <h2 id="home-showcase-title">The Wardrobe</h2>
-        </div>
+        <h2 id="home-showcase-title" className={styles.visuallyHidden}>Featured products</h2>
         <Link href="/products" className={styles.viewAll}>
-          View all pieces <ArrowUpRight size={15} aria-hidden="true" />
+          Shop all <ArrowUpRight size={15} aria-hidden="true" />
         </Link>
       </header>
       {products.length ? (

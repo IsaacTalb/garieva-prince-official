@@ -27,7 +27,7 @@ export default async function AdminSectionPage({ params, searchParams }: { param
   const pageUrl = (next: number, sort = activeSort, direction = query.direction) =>
     `?${new URLSearchParams({ q: query.q, status: query.status, stock: query.stock, visibility: query.visibility, sort, direction, page: String(next) })}`;
   const columnSorts: Partial<Record<string, RecordQuery["sort"]>> = {
-    Name: "name", Product: "name", Slug: "slug", "Price (MMK)": "price", Stock: "stock",
+    Name: "name", Product: "name", Slug: "slug", "URL handle": "slug", "Price (MMK)": "price", Stock: "stock",
     Visibility: "visibility", Status: "status", Opens: "opens_at", "Amount (MMK)": "amount",
     Created: "created_at", Requested: "created_at", Serial: "name", Order: "name",
   };

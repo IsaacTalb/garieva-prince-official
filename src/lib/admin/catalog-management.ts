@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
+import { allocateCatalogHandleSql, catalogHandleBase } from "./catalog-handle";
 import type { getDatabase, DatabaseBatchStatement } from "@/lib/db/d1/client";
 
 const id = z.string().min(1).max(255);
 const name = z.string().trim().min(1).max(100);
-const slug = z.string().trim().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const slug = z.string().max(100).optional(); // Legacy clients may send it; never write it.
 const description = z.string().trim().max(2000);
 const money = z.number().int().min(0).max(1_000_000_000);
 const campaign = z.enum(["collections", "drops"]);
@@ -36,13 +37,13 @@ export async function saveCatalogOperation(
       const table = input.table;
       const status = input.status;
       const isDrop = table === "drops";
-      const values = [input.name, input.slug, input.description, status, ...(isDrop ? [input.opensAt] : [])];
+      const values = [input.name, input.description, status, ...(isDrop ? [input.opensAt] : [])];
       statement = input.id ? {
-        query: `UPDATE ${table} SET name=?, slug=?, description=?, status=?${isDrop ? ", opens_at=?" : ""}, updated_at=datetime('now') WHERE id=? AND deleted_at IS NULL`,
+        query: `UPDATE ${table} SET name=?, description=?, status=?${isDrop ? ", opens_at=?" : ""}, updated_at=datetime('now') WHERE id=? AND deleted_at IS NULL`,
         params: [...values, recordId],
       } : {
-        query: `INSERT INTO ${table} (id,name,slug,description,status${isDrop ? ",opens_at" : ""}) VALUES (?,?,?,?,?${isDrop ? ",?" : ""}) ON CONFLICT(slug) DO NOTHING`,
-        params: [recordId, ...values],
+        query: `${allocateCatalogHandleSql(table)} INSERT INTO ${table} (id,name,slug,description,status${isDrop ? ",opens_at" : ""}) SELECT ?,?,handle,?,?${isDrop ? ",?" : ""} FROM available_handle`,
+        params: [catalogHandleBase(input.name), recordId, ...values],
       };
       break;
     }
@@ -59,11 +60,11 @@ export async function saveCatalogOperation(
     }
     case "product":
       statement = input.id ? {
-        query: "UPDATE products SET name=?, slug=?, description=?, price=?, is_active=?, updated_at=datetime('now') WHERE id=?",
-        params: [input.name, input.slug, input.description, input.price, Number(input.active), recordId],
+        query: "UPDATE products SET name=?, description=?, price=?, is_active=?, updated_at=datetime('now') WHERE id=?",
+        params: [input.name, input.description, input.price, Number(input.active), recordId],
       } : {
-        query: "INSERT INTO products (id,name,slug,description,price,is_active) VALUES (?,?,?,?,?,?) ON CONFLICT(slug) DO NOTHING",
-        params: [recordId, input.name, input.slug, input.description, input.price, Number(input.active)],
+        query: `${allocateCatalogHandleSql("products")} INSERT INTO products (id,name,slug,description,price,is_active) SELECT ?,?,handle,?,?,? FROM available_handle`,
+        params: [catalogHandleBase(input.name), recordId, input.name, input.description, input.price, Number(input.active)],
       };
       break;
     case "variant": {
@@ -84,8 +85,8 @@ export async function saveCatalogOperation(
     }
     case "category":
       statement = {
-        query: "UPDATE categories SET name=?, slug=?, is_active=?, updated_at=datetime('now') WHERE id=?",
-        params: [input.name, input.slug, Number(input.active), recordId],
+        query: "UPDATE categories SET name=?, is_active=?, updated_at=datetime('now') WHERE id=?",
+        params: [input.name, Number(input.active), recordId],
       };
       break;
     case "delete_variant":
@@ -124,24 +125,27 @@ export async function saveCatalogOperation(
 
   const auditDetails = (() => {
     switch (input.action) {
-      case "campaign": return { table: input.table, name: input.name, slug: input.slug, status: input.status, opensAt: input.opensAt ?? null };
+      case "campaign": return { table: input.table, name: input.name, status: input.status, opensAt: input.opensAt ?? null };
       case "assignment": return { table: input.table, productId: input.productId, removed: input.remove };
-      case "product": return { name: input.name, slug: input.slug, description: input.description, price: input.price, active: input.active };
+      case "product": return { name: input.name, description: input.description, price: input.price, active: input.active };
       case "variant": return { productId: input.productId, size: input.size, color: input.color, colorHex: input.colorHex ?? null, price: input.price, active: input.active };
-      case "category": return { name: input.name, slug: input.slug, active: input.active };
+      case "category": return { name: input.name, active: input.active };
       case "delete_variant": return { deleted: true };
       case "grant_role": return { email: input.email, role: input.role };
       case "revoke_role": return { revoked: true };
     }
   })();
 
+  const handleTable = input.action === "product" ? "products" : input.action === "category" ? "categories" :
+    input.action === "campaign" ? input.table : null;
+  const auditJson = handleTable ? `json_set(?, '$.slug', (SELECT slug FROM ${handleTable} WHERE id = ?))` : "?";
   const auditId = crypto.randomUUID();
   const [changed] = await db.batch([
     statement,
     {
       query: `INSERT INTO audit_logs (id,actor_user_id,entity_type,entity_id,action,after_json)
-        SELECT ?,?, 'catalog_admin', ?, ?, ? WHERE changes() > 0`,
-      params: [auditId, actorId, recordId, input.action, JSON.stringify(auditDetails)],
+        SELECT ?,?, 'catalog_admin', ?, ?, ${auditJson} WHERE changes() > 0`,
+      params: [auditId, actorId, recordId, input.action, JSON.stringify(auditDetails), ...(handleTable ? [recordId] : [])],
     },
     ...(input.action === "variant" && input.colorHex ? [{
       query: `UPDATE product_variants SET color_hex=?
