@@ -1,0 +1,68 @@
+.nav .menuTrigger, .nav .bag { display: none; }
+.menu {
+  position: fixed;
+  inset: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) auto max(10px, env(safe-area-inset-left));
+  box-sizing: border-box;
+  width: auto;
+  max-width: 36rem;
+  max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - max(14px, env(safe-area-inset-bottom)));
+  padding: 0;
+  margin: 0 auto;
+  border: 1px solid #c0bdb9;
+  border-radius: 22px;
+  color: #171717;
+  overflow-y: auto;
+}
+.menu::backdrop { background: rgb(19 17 18 / 55%); }
+.menuContent { padding: 14px; }
+.menuHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.menuHeading h2 { margin: 0; font-size: 1rem; }
+.menuHeading button { border: 0; background: transparent; color: inherit; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; }
+.menuLinks { display: grid; }
+.menuLinks a { display: flex; align-items: center; min-height: 48px; padding: 6px 4px; border-bottom: 1px solid #cbc6c2; font-weight: 650; font-size: .88rem; letter-spacing: .04em; }
+.menuLinks a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
+.menu :is(button, a):focus-visible { outline: 2px solid #24417c; outline-offset: 2px; }
+@media (max-width: 900px) {
+  :global(:root:root) { --site-header-height: calc(76px + env(safe-area-inset-top)); }
+  .header.header {
+    width: auto;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    height: 56px;
+    transform: none;
+  }
+  .header .nav.nav {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "menu brand bag";
+    padding-inline: 4px;
+    border-radius: 22px;
+  }
+  .header .nav .desktop { display: none; }
+  .header .nav .brand {
+    text-align: center;
+    justify-self: center;
+    min-width: 0;
+    font-size: clamp(.88rem, 4.6vw, 1.35rem);
+    white-space: nowrap;
+    letter-spacing: -.03em;
+    -webkit-text-fill-color: currentColor;
+    -webkit-text-stroke: 0;
+    filter: none;
+  }
+  .nav .menuTrigger, .nav .bag {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-radius: 12px;
+  }
+  .nav .menuTrigger { grid-area: menu; }
+  .nav .bag { grid-area: bag; }
+  .nav .menuTrigger:focus-visible, .nav .bag:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+}
+@media (max-width: 320px) { .header .nav .brand { white-space: normal; line-height: 1; } }

@@ -1,0 +1,122 @@
+.storefront {
+  --store-edge: rgb(49 43 36 / 16%);
+  --store-frost: linear-gradient(155deg, #fffffff5, #f2eee9e8);
+  --store-elevation: 0 14px 32px -22px #31281f53, inset 0 1px 0 #fff;
+  --store-radius: clamp(14px, 2vw, 24px);
+  min-width: 0;
+  background: radial-gradient(ellipse at 16% 27%, #ebe6df75, transparent 41%), #f9f8f6;
+}
+
+.storefront :global(.page-intro) { padding-top: clamp(34px, 7vw, 86px); }
+.storefront :global(.page-intro h1) {
+  font-size: clamp(2.2rem, 7.2vw, 6rem);
+  line-height: .96;
+  letter-spacing: -.065em;
+  overflow-wrap: anywhere;
+}
+.storefront :global(.intro-copy) { max-width: 44ch; }
+.storefront :global(.home-showcase) { overflow: clip; }
+.storefront :global(.floating-products) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-height: 0;
+  gap: clamp(10px, 2.4vw, 34px);
+  padding: clamp(24px, 7vw, 100px) 0;
+}
+.storefront :global(.floating-product) { margin-top: 0; min-width: 0; }
+.storefront :global(.product-visual) {
+  background: var(--store-frost);
+  border: 1px solid var(--store-edge);
+  border-radius: var(--store-radius);
+  box-shadow: var(--store-elevation);
+  padding: clamp(6px, 1.3vw, 18px);
+  height: 100%;
+  text-align: left;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.storefront :global(.product-visual:hover),
+.storefront :global(.product-visual:focus-visible) {
+  transform: none;
+  border-color: #6e6255;
+  box-shadow: 0 13px 34px -20px #30241e83, inset 0 1px 0 white;
+}
+.storefront :global(.product-visual .product-image) {
+  display: block;
+  border-radius: calc(var(--store-radius) - 5px);
+  background: #eeeae5;
+  filter: none;
+}
+.storefront :global(.product-image-missing) { min-height: 0; background: #eeeae5; overflow-wrap: anywhere; }
+.storefront :global(.product-caption) {
+  padding: clamp(9px, 1.4vw, 17px) 3px 4px;
+  font-weight: 650;
+  letter-spacing: -.015em;
+  overflow-wrap: anywhere;
+}
+.storefront :global(:is(.content-card, .empty-state, .empty-product-card, .commerce-empty, .checkout-summary)) {
+  background: var(--store-frost);
+  border: 1px solid var(--store-edge);
+  border-radius: var(--store-radius);
+  box-shadow: var(--store-elevation);
+  backdrop-filter: none;
+}
+.storefront :global(.commerce-empty) { min-height: clamp(300px, 48vh, 550px); margin-block: 24px; }
+.storefront :global(.checkout-summary) { padding: clamp(14px, 3vw, 28px); }
+.storefront :global(.catalog-search) {
+  background: var(--store-frost);
+  border-color: var(--store-edge);
+  box-shadow: var(--store-elevation);
+  backdrop-filter: none;
+}
+.storefront :global(.outline-button) {
+  color: #25201c;
+  border-color: #868079;
+  background: var(--store-frost);
+  box-shadow: var(--store-elevation);
+}
+.storefront :global(.primary-link) {
+  color: #fff;
+  border-color: #201d19;
+  background: linear-gradient(160deg, #4d4540 0%, #241f1c 48%, #1a1817 100%);
+  box-shadow: 0 10px 20px -11px #20150fc2, inset 0 1px 0 #ffffff64;
+}
+.storefront :global(.hero-collection-link) {
+  background: #241f1ce6;
+  border-color: #ffffff80;
+  box-shadow: inset 0 1px 0 #ffffff4d, 0 12px 32px #0006;
+}
+.storefront :global(.brand-signoff) { color: #625850; }
+@media (max-width: 940px) {
+  .storefront :global(.floating-products) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .storefront :global(.floating-products) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .storefront { --store-frost: #f6f3ef; background: #f9f8f6; }
+  .storefront :global(.hero-collection-link) { background: #241f1c; backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .storefront :global(.product-visual) { transition: none; }
+}
+@media (forced-colors: active) {
+  .storefront :global(:is(.product-visual, .content-card, .empty-state, .empty-product-card, .commerce-empty, .checkout-summary)) { border-color: CanvasText; }
+}
+
+.storefront :global(.catalog-search .icon-button) {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--store-edge);
+  background: var(--store-frost);
+  color: #25201c;
+  backdrop-filter: none;
+}
+.storefront :global(:is(.catalog-search .icon-button, .outline-button, .primary-link, .hero-collection-link):focus-visible) {
+  outline: 2px solid #254888;
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .storefront :global(:is(.catalog-search .icon-button, .outline-button, .primary-link, .hero-collection-link):focus-visible) {
+    outline-color: Highlight;
+  }
+}

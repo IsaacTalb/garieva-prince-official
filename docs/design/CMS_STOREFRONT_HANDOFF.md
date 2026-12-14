@@ -16,3 +16,9 @@ Build order: 0021 and typed data access; admin workflow; public homepage; indivi
 ## Rollout guard
 
 `0021_cms_content_and_activity.sql` adds empty tables and indexes; it does not replace `product_media` or backfill existing records. Review the production D1 backup and ledger before updating `main`: a main push can apply pending Cloudflare D1 migrations via GitHub Actions independently of the Foundation checks. Wait for the migration check and verify the tables before separately deploying a Worker. Do not run production SQL or upload customer files as part of preview verification.
+
+## Mobile navigation and storefront finish
+
+The storefront uses a compact mobile header through 900px: menu, readable centered wordmark, and direct bag access. Shop, About, Digital Ownership, and Profile remain available in a native modal with keyboard dismissal and focus return. Opening the mobile menu disables the header lens so only the menu lens is active. Desktop links remain inline.
+
+Photography remains the focus of the catalog and product detail. Product cards, campaign surfaces, search, and commerce cards use frosted tints and subtle edges instead of stacking filters. Primary purchase actions remain high contrast. Real optical layers respect reduced transparency and forced colors; test Safari refraction on a physical iPhone before signing off.
