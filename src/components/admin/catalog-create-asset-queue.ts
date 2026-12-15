@@ -31,7 +31,7 @@ export async function stageCreatedCatalogAsset({ action, table, id, file, quiet 
   if (color) productParams.set("color", color);
   const endpoint = action === "product"
     ? `/api/admin/products/${encodeURIComponent(id)}/images${productParams.size ? `?${productParams}` : ""}`
-    : `/api/admin/campaign-cover/draft?${new URLSearchParams({ kind: table!, id, ...(table === "drops" && publish ? { attach: "1" } : {}) })}`;
+    : `/api/admin/campaign-cover/draft?${new URLSearchParams({ kind: table!, id })}`;
   const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": mediaType }, body: file })
     .catch(() => { throw new UnconfirmedUploadError("Upload could not be confirmed. Check the gallery before adding this file again."); });
   const result = await response.json().catch(() => null);

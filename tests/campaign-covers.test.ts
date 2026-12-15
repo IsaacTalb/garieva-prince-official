@@ -59,15 +59,39 @@ test("same-origin drop covers are restricted to the assigned drop and exact asse
   assert.deepEqual([cover.focal_x, cover.focal_y], [11, 88]);
 });
 
-test("drop create and current cover editor call automatic attachment with distinct private fallback", async () => {
-  const { readFileSync } = await import("node:fs");
-  const create = readFileSync("src/components/admin/catalog-editor.tsx", "utf8");
-  const queue = readFileSync("src/components/admin/catalog-create-asset-queue.ts", "utf8");
-  const editor = readFileSync("src/components/admin/campaign-cover-editor.tsx", "utf8");
-  const route = readFileSync("src/app/api/admin/campaign-cover/draft/route.ts", "utf8");
-  assert.match(create, /publish: table === "drops"/);
-  assert.match(queue, /table === "drops" && publish \? \{ attach: "1" \}/);
-  assert.match(editor, /attach=1&x=\$\{cover.focal_x\}&y=\$\{cover.focal_y\}/);
-  assert.match(route, /putPublicProductFile\(key, publicBytes, mime\)[\s\S]*saveCampaignCover\("drops"/);
-  assert.match(route, /Private draft saved, but the drop cover was not attached[\s\S]*cover: null/);
+test("drop cover upload uses one request, infers the media type, and requires a confirmed attachment", async (t) => {
+  const { uploadDropCover } = await import("../src/components/admin/drop-cover-upload");
+  const id = "drop-1";
+  const cover = { media_type: "gif", media_url: "/media/drop-covers/drop-1/11111111-1111-4111-a111-111111111111.webp",
+    focal_x: 22, focal_y: 84, alt_text: null };
+  const file = new File(["GIF fixture"], "photo.gif", { type: "" });
+  let attached = true;
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "/api/admin/campaign-cover/draft?kind=drops&id=drop-1&attach=1&x=22&y=84");
+    assert.equal(init.method, "POST");
+    assert.equal(init.body, file);
+    assert.equal(new Headers(init.headers).get("Content-Type"), "image/gif");
+    return Response.json({ success: true, message: attached ? "Drop cover saved." : "Private draft saved, but the cover was not attached.",
+      data: { cover: attached ? cover : null } }, { status: 201 });
+  });
+  assert.deepEqual(await uploadDropCover(id, file, 22, 84), { message: "Drop cover saved.", cover });
+  assert.equal(fetch.mock.callCount(), 1);
+  attached = false;
+  await assert.rejects(uploadDropCover(id, file, 22, 84), /cover was not attached/);
+});
+
+test("an earlier private upload can be attached to the same drop without re-uploading its bytes", async (t) => {
+  const { uploadDropCover } = await import("../src/components/admin/drop-cover-upload");
+  const draftId = "11111111-1111-4111-a111-111111111111";
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "/api/admin/campaign-cover/draft?kind=drops&id=drop-1&attach=1&x=50&y=50&asset=" + draftId);
+    assert.equal(init.method, "POST");
+    assert.equal(init.body, undefined);
+    return Response.json({ success: true, data: { cover: {
+      media_type: "video", media_url: `/media/drop-covers/drop-1/${draftId}.mp4`,
+      focal_x: 50, focal_y: 50, alt_text: null,
+    } } });
+  });
+  const attached = await uploadDropCover("drop-1", { draftId });
+  assert.equal(attached.cover.media_type, "video");
 });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CampaignCoverEditor } from "@/components/admin/campaign-cover-editor";
+import { DropCoverEditor } from "@/components/admin/drop-cover-editor";
 import { PageIntro } from "@/components/shared/page-intro";
 import { requireAdminPage } from "@/lib/auth/session";
 import { getCampaignCover } from "@/lib/db/d1/campaign-covers";
@@ -26,15 +27,17 @@ export default async function CampaignCoverPage({ params }: { params: Promise<{ 
   let publicMediaBase: string | undefined;
   try { publicMediaBase = getR2Configuration().R2_PUBLIC_BASE_URL; } catch { /* Unconfigured installations cannot save links. */ }
 
-  const library = table && publicMediaBase ? await listCampaignCoverLibrary().catch(() => []) : [];
+  const library = parsed.data === "collections" && table && publicMediaBase ? await listCampaignCoverLibrary().catch(() => []) : [];
 
   return (
     <>
-      <PageIntro eyebrow="Campaign media" title="Campaign cover"><p>Adjust the cover without changing campaign publication or scheduling.</p></PageIntro>
+      <PageIntro eyebrow="Campaign media" title={parsed.data === "drops" ? "Drop cover" : "Campaign cover"}><p>Adjust the cover without changing campaign publication or scheduling.</p></PageIntro>
       <section className="page-content">
         <p><Link className="text-link" href={`/admin/${parsed.data}`}>Back to {parsed.data}</Link></p>
         {table
-          ? <CampaignCoverEditor key={id} kind={parsed.data} id={id} name={String(campaign.name)} existing={existing} publicMediaBase={publicMediaBase} library={library} />
+          ? parsed.data === "drops"
+            ? <DropCoverEditor key={id} id={id} name={String(campaign.name)} existing={existing} publicMediaBase={publicMediaBase} />
+            : <CampaignCoverEditor key={id} id={id} name={String(campaign.name)} existing={existing} publicMediaBase={publicMediaBase} library={library} />
           : <p role="status">Cover storage is not available. The campaign cover migration is required.</p>}
       </section>
     </>

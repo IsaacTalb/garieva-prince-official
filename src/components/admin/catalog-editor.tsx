@@ -8,6 +8,7 @@ import { catalogHandleBase } from "@/lib/admin/catalog-handle";
 import { Dialog } from "@/components/ui/interactive";
 import { CatalogCreateAssetField, ProductUploadField } from "./catalog-create-asset";
 import { runProductUploads, stageCreatedCatalogAsset, type ProductUpload } from "./catalog-create-asset-queue";
+import { uploadDropCover } from "./drop-cover-upload";
 import styles from "./catalog-forms.module.css";
 
 type Option = { id: string; name: string };
@@ -24,6 +25,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
   const [assetFile, setAssetFile] = useState<File | null>(null);
   const [productUploads, setProductUploads] = useState<ProductUpload[]>([]);
   const [createdProductId, setCreatedProductId] = useState("");
+  const [createdDrop, setCreatedDrop] = useState<{ id: string; name: string; cover: "none" | "pending" | "saved" } | null>(null);
   const [visible, setVisible] = useState(Number(record?.is_active) === 1);
   const [publishPhotos, setPublishPhotos] = useState(true);
   const [colorHex, setColorHex] = useState("");
@@ -91,7 +93,8 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
       setConfirmation(payload);
       return;
     }
-    if (createdProductId) await uploadForProduct(createdProductId);
+    if (createdDrop) { if (assetFile) await finishDropCover(createdDrop.id, assetFile); }
+    else if (createdProductId) await uploadForProduct(createdProductId);
     else await save(payload);
   }
 
@@ -108,6 +111,23 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
       } else {
         router.push(`/admin/products/${encodeURIComponent(id)}`);
       }
+    } finally { setBusy(false); }
+  }
+
+  async function finishDropCover(id: string, file: File) {
+    setBusy(true);
+    setMessage("");
+    setMessageIsError(false);
+    try {
+      const result = await uploadDropCover(id, file);
+      setCreatedDrop((current) => current && { ...current, cover: "saved" });
+      setAssetFile(null);
+      if (result.message.includes("activity log")) setMessage(result.message);
+      router.refresh();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "The cover upload failed.";
+      setMessage(notifyAdminError(`The drop was created, but its cover upload wasn’t confirmed. ${reason}`));
+      setMessageIsError(true);
     } finally { setBusy(false); }
   }
 
@@ -132,9 +152,15 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
             await uploadForProduct(createdId);
             return;
           }
+          if (table === "drops") {
+            setCreatedDrop({ id: createdId, name: String(payload.name), cover: assetFile ? "pending" : "none" });
+            if (assetFile) await finishDropCover(createdId, assetFile);
+            else router.refresh();
+            return;
+          }
           if (assetFile) {
             try {
-              await stageCreatedCatalogAsset({ action, table, id: createdId, file: assetFile, publish: table === "drops" });
+              await stageCreatedCatalogAsset({ action, table, id: createdId, file: assetFile });
             } catch (error) {
               const reason = error instanceof Error ? error.message : "The upload failed.";
               notifyAdminError(`The record was created. ${reason} Retry the upload from the record’s edit screen.`);
@@ -157,6 +183,21 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
     <details className={`admin-catalog-editor ${styles.editor}${isCreate ? " is-create" : ""}${action === "product" ? " admin-catalog-editor--product" : ""}`} open={open || undefined}>
       <summary className={isCreate ? "primary-link" : "outline-button"}>{isCreate && resource ? heading : editLabel}</summary>
       <form className={`admin-operation-form ${styles.panel}`} onSubmit={submit} aria-busy={busy}>
+        {createdDrop ? <>
+          <header>
+            <h2>{createdDrop.name} created</h2>
+            <p role="status">{busy ? "Uploading and saving your cover…" : createdDrop.cover === "saved"
+              ? "Cover saved. No second upload is needed."
+              : createdDrop.cover === "none" ? "No cover was added." : "Check the cover or retry your selected file. This won’t create another drop."}</p>
+          </header>
+          <div className={styles.footer}>
+            {createdDrop.cover === "pending" && assetFile && <button type="submit" className="primary-link" disabled={busy}>Retry cover upload</button>}
+            <a className="outline-button" href={`/admin/campaign-cover/drops/${encodeURIComponent(createdDrop.id)}`}>{createdDrop.cover === "saved" ? "Adjust cover crop" : "Open cover editor"}</a>
+            <button type="button" className="outline-button" disabled={busy} onClick={() => {
+              setCreatedDrop(null); setAssetFile(null); setHandleName(""); setMessage(""); setMessageIsError(false); router.refresh();
+            }}>Create another drop</button>
+          </div>
+        </> : <>
         <header>
           <h2>{heading}</h2>
           {resource && <p>{descriptions[resource]}</p>}
@@ -208,7 +249,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
             {visible && !createdProductId && <label><input type="checkbox" checked={publishPhotos} disabled={busy}
               onChange={(event) => setPublishPhotos(event.currentTarget.checked)} /> Show uploaded media on the storefront</label>}
           </> : <>
-            {table === "drops" && <p>Choose a cover to upload and attach automatically. It uses the public media library, but appears in the shop only when the drop is published. You can adjust its crop after creating the drop.</p>}
+            {table === "drops" && <p>The file is saved as the cover when you create the drop. You can adjust its crop later.</p>}
             <CatalogCreateAssetField file={assetFile} onChange={setAssetFile} attachDirectly={table === "drops"} />
           </>}
         </fieldset>}
@@ -218,6 +259,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
             {busy ? "Saving…" : createdProductId ? "Upload remaining files" : isCreate && resource ? heading : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save changes"}
           </button>
         </div>
+        </>}
         {message && <p role={messageIsError ? "alert" : "status"} aria-live="polite" className="form-message">{message}</p>}
       </form>
       <Dialog open={confirmation !== null} onClose={() => setConfirmation(null)} title={`${editLabel}?`}>
