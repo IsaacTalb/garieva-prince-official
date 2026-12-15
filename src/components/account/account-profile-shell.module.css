@@ -97,3 +97,24 @@
   .identity, .tabs, .avatar, .tabs a[aria-current="page"] { border: 1px solid CanvasText; }
   .tabs a[aria-current="page"] { background: Highlight; color: HighlightText; }
 }
+
+.claimNotice {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  margin: 9px auto 0;
+  padding: clamp(6px, 2vw, 13px) clamp(6px, 2vw, 12px) 3px;
+  max-width: 30ch;
+  background: #f6f6f8;
+  border: 1px solid var(--account-edge);
+  border-radius: 13px;
+}
+.claimNotice[data-claim-state="unclaimed"] { background: #f0f2fa; border-color: #c7d0e5; }
+.claimNotice p { margin: 0; }
+.claimBadge { display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: #202d4c; font-weight: 800; }
+.claimBadge svg { flex-shrink: 0; }
+.claimNotice a { gap: 4px; }
+@media (forced-colors: active) {
+  .claimNotice, .claimNotice[data-claim-state="unclaimed"] { background: Canvas; border-color: CanvasText; }
+  .claimBadge { color: CanvasText; }
+}

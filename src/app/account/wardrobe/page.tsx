@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Nfc } from "lucide-react";
 import { AccountProfileShell } from "@/components/account/account-profile-shell";
 import { FloatingProductGrid } from "@/components/storefront/home-floating-showcase";
 import { TransferOwnershipForm } from "@/components/ownership/ownership-transfer-controls";
@@ -41,6 +41,24 @@ export default async function AccountWardrobePage() {
         </Suspense>
       </section>
     </AccountProfileShell>
+  );
+}
+
+function PurchaseClaimPrompt({ ready, orderHref }: { ready: boolean; orderHref: string }) {
+  if (!ready) {
+    return (
+      <div className={styles.claimNotice}>
+        <p>NFC claim isn’t available for this purchase yet.</p>
+        <Link href={orderHref}>View order</Link>
+      </div>
+    );
+  }
+  return (
+    <div className={styles.claimNotice} data-claim-state="unclaimed">
+      <p className={styles.claimBadge}><Nfc size={16} aria-hidden="true" /> NFC claim needed</p>
+      <p>When your garment arrives, tap its NFC tag. Open the passport and enter your emailed Owner Code to register as its digital owner.</p>
+      <Link href="/ownership#ownership-claim">How to claim <ArrowUpRight size={13} aria-hidden="true" /></Link>
+    </div>
   );
 }
 
@@ -93,16 +111,11 @@ async function WardrobeItems({ userId }: { userId: string }) {
           {variant && <p>{variant}</p>}
           <p className={styles.status}>Purchased{item.quantity > 1 ? ` × ${item.quantity}` : ""}</p>
           {date && <p>{date}</p>}
-          {item.publicId ? <Link href={`/piece/${encodeURIComponent(item.publicId)}/claim`}>Claim with Owner Code</Link>
-            : <Link href={order}>View order</Link>}
+          <PurchaseClaimPrompt ready={Boolean(item.publicId)} orderHref={order} />
         </div>,
       };
     }),
   ];
-  return (
-    <>
-      {purchased.some((item) => item.publicId) && <p className={styles.intro}>Use your emailed Owner Code to claim an eligible garment and unlock transfers.</p>}
-      <FloatingProductGrid products={products} label="Your wardrobe pieces" wardrobe />
-    </>
-  );
+  return <FloatingProductGrid products={products} label="Your wardrobe pieces" wardrobe />;
+
 }

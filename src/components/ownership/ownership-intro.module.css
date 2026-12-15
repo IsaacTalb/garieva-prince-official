@@ -54,7 +54,7 @@
 .cta:hover { color: #fff; background: #333; }
 .ownership :is(a, summary):focus-visible { outline: 2px solid #285d96; outline-offset: 4px; }
 .section { margin-top: clamp(25px, 4.6vw, 58px); scroll-margin-top: 115px; }
-.section > h2 { margin-bottom: 16px; }
+.section > h2 { margin-bottom: 16px; scroll-margin-top: 115px; }
 .cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
