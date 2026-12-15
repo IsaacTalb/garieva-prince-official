@@ -1,18 +1,11 @@
-import { PageIntro } from "@/components/shared/page-intro";
+import type { Metadata } from "next";
 import { OwnershipIntro } from "@/components/ownership/ownership-intro";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Digital ownership",
-  description: "Understand the Garieva Prince garment passport, ownership codes, and wardrobe privacy.",
+  description: "See how to verify an eligible Garieva Prince garment, claim it in your wardrobe, and transfer it to a new owner.",
 };
 
 export default function OwnershipPage() {
-  return (
-    <>
-      <PageIntro eyebrow="Digital ownership" title="Your piece. Your story.">
-        <p>A digital passport records the details of an eligible garment. Your wardrobe is where a piece can be linked to you.</p>
-      </PageIntro>
-      <OwnershipIntro />
-    </>
-  );
+  return <OwnershipIntro />;
 }
