@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { AccountNavigation } from "@/components/account/account-navigation";
+import { AccountProfileShell } from "@/components/account/account-profile-shell";
+import styles from "@/components/account/account-profile-shell.module.css";
 import { EmptyState } from "@/components/shared/empty-state";
-import { PageIntro } from "@/components/shared/page-intro";
 import { requirePageUser } from "@/lib/auth/session";
 import { getUserOrders } from "@/lib/db/d1/orders";
 import Link from "next/link";
@@ -13,17 +13,15 @@ export default async function AccountOrdersPage() {
   const user = await requirePageUser();
 
   return (
-    <>
-      <PageIntro eyebrow="Your account" title="Order history">
-        <p>Review the order and payment status of your purchases.</p>
-      </PageIntro>
-      <section className="page-content">
-        <AccountNavigation active="orders" />
+    <AccountProfileShell user={user} active="orders">
+      <section className={styles.body} aria-labelledby="order-history">
+        <h2 id="order-history">Order history</h2>
+        <p className={styles.intro}>Review the order and payment status of your purchases.</p>
         <Suspense fallback={<div className="content-card" role="status">Loading orders…</div>}>
           <OrderHistory userId={user.id} />
         </Suspense>
       </section>
-    </>
+    </AccountProfileShell>
   );
 }
 

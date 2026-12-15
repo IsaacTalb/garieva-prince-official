@@ -5,7 +5,7 @@ import { legacyProductAssetUrl, storefrontProductImage } from "@/components/stor
 
 const isStillAsset = (url: string) => /\.(?:jpe?g|png|webp|avif|img)$/i.test(url);
 
-async function firstPublishedMedia(ids: string[]) {
+export async function firstPublishedMedia(ids: string[], legacyOnly = false) {
  if (!ids.length) return new Map<string, { image_url: string | null; image_alt: string | null }>();
  const rows = await getDatabase()`SELECT product_id, object_key, alt_text FROM (
   SELECT pm.product_id, pm.object_key, pm.alt_text,
@@ -21,6 +21,7 @@ async function firstPublishedMedia(ids: string[]) {
   const url = legacyProductAssetUrl(row.object_key, publicBase, id);
   if (url && isStillAsset(url)) media.set(id, { image_url: url, image_alt: row.alt_text ?? null });
  }
+ if (legacyOnly) return media;
  const gallery = await getDatabase()`
   SELECT product_id, url, thumbnail_url, alt_text, media_type
   FROM product_images

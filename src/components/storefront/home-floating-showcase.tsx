@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Shirt } from "lucide-react";
-import type { PublicProduct } from "@/schemas/catalog";
+import type { ReactNode } from "react";
 import { getPublishedProducts } from "@/lib/db/d1/catalog";
 import styles from "./home-floating-showcase.module.css";
 
@@ -32,13 +32,26 @@ export async function HomeFloatingShowcase() {
   );
 }
 
-/** Shared layout: the caller chooses how many published products to show. */
-export function FloatingProductGrid({ products, label }: { products: PublicProduct[]; label: string }) {
+type FloatingPiece = {
+  id: string;
+  name: string;
+  slug: string;
+  image_url: string | null;
+  image_alt: string | null;
+  href?: string;
+  details?: ReactNode;
+  actions?: ReactNode;
+};
+
+/** Shared visual and spacing for catalog, recommendations, and private wardrobe pieces. */
+export function FloatingProductGrid({ products, label, wardrobe = false }: {
+  products: FloatingPiece[]; label: string; wardrobe?: boolean;
+}) {
   return (
-    <ul className={styles.canvas} aria-label={label}>
+    <ul className={`${styles.canvas}${wardrobe ? ` ${styles.wardrobeCanvas}` : ""}`} role="list" aria-label={label}>
       {products.map((product) => (
         <li key={product.id} className={styles.item}>
-          <Link href={`/products/${encodeURIComponent(product.slug)}`} prefetch={false} className={styles.piece}>
+          <Link href={product.href ?? `/products/${encodeURIComponent(product.slug)}`} prefetch={false} className={styles.piece}>
             <span className={styles.visual}>
               {product.image_url ? (
                 <Image
@@ -53,6 +66,8 @@ export function FloatingProductGrid({ products, label }: { products: PublicProdu
             </span>
             <span className={styles.caption}>{product.name}</span>
           </Link>
+          {product.details}
+          {product.actions}
         </li>
       ))}
     </ul>

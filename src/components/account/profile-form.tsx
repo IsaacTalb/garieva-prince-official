@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { profileSchema, type ProfileInput } from "@/schemas/user";
 
 const socialFields = [
@@ -11,6 +12,7 @@ const socialFields = [
 ] as const;
 
 export function ProfileForm({ initialProfile }: { initialProfile: ProfileInput }) {
+  const router = useRouter();
   const [profile, setProfile] = useState(initialProfile);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -54,6 +56,7 @@ export function ProfileForm({ initialProfile }: { initialProfile: ProfileInput }
       }
       setProfile(parsed.data);
       setMessage("Your profile has been saved.");
+      router.refresh();
     } catch {
       setMessage("Your profile could not be saved. Please try again.");
     } finally {

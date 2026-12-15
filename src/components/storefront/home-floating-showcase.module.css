@@ -101,3 +101,22 @@
 .catalogPages a:focus-visible, .catalogEmpty a:focus-visible { outline: 2px solid #594d3b; outline-offset: 4px; }
 .catalogEmpty { display: grid; justify-items: center; text-align: center; min-height: 12rem; align-content: center; }
 .catalogEmpty p { margin: 0; }
+
+/* The wardrobe uses the same pieces on a more spacious, alternating two-lane canvas. */
+.canvas.wardrobeCanvas {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(.75rem, 6vw, 5rem);
+  row-gap: clamp(1.6rem, 4vw, 4rem);
+  padding: clamp(.75rem, 2vw, 2rem) 0;
+  background: none;
+}
+.canvas.wardrobeCanvas .item { width: min(100%, 23rem); margin-block-start: 0; justify-self: center; }
+.canvas.wardrobeCanvas .item:nth-child(4n + 1) { margin-block-start: clamp(1.8rem, 5vw, 4.5rem); }
+.canvas.wardrobeCanvas .item:nth-child(4n + 4) { margin-block-start: clamp(1.8rem, 5vw, 4.5rem); }
+.wardrobeCanvas .visual { aspect-ratio: 1.15; }
+.wardrobeCanvas .image { height: auto; max-height: 100%; aspect-ratio: 1.15; }
+.wardrobeCanvas .caption { font-weight: 800; text-transform: uppercase; letter-spacing: -.018em; }
+@media (max-width: 620px) {
+  .canvas.wardrobeCanvas .item:nth-child(odd) { margin-block-start: 0; }
+  .canvas.wardrobeCanvas .item:nth-child(even) { margin-block-start: clamp(2.3rem, 12vw, 5.2rem); }
+}

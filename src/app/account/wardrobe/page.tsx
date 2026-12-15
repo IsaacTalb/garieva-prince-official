@@ -1,61 +1,108 @@
 import { Suspense } from "react";
-import { AccountNavigation } from "@/components/account/account-navigation";
-import { EmptyState } from "@/components/shared/empty-state";
-import { PageIntro } from "@/components/shared/page-intro";
-import { requirePageUser } from "@/lib/auth/session";
-import { getUserWardrobe } from "@/lib/db/d1/ownership";
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
+import { AccountProfileShell } from "@/components/account/account-profile-shell";
+import { FloatingProductGrid } from "@/components/storefront/home-floating-showcase";
 import { TransferOwnershipForm } from "@/components/ownership/ownership-transfer-controls";
+import { requirePageUser } from "@/lib/auth/session";
+import { getDatabase } from "@/lib/db/d1/client";
+import { getPublishedProducts } from "@/lib/db/d1/catalog";
+import { getUserWardrobe } from "@/lib/db/d1/ownership";
+import { getWardrobePurchases } from "@/lib/db/d1/wardrobe-purchases";
+import { getWardrobeMedia } from "@/lib/db/d1/wardrobe-media";
+import styles from "@/components/account/account-profile-shell.module.css";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My wardrobe" };
 
+const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+
+function formatDate(value: string) {
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? value.replace(" ", "T") + "Z" : value;
+  const date = Date.parse(normalized);
+  return Number.isFinite(date) ? dateFormat.format(date) : null;
+}
+
+function variantLabel(size: string | null, color: string | null, serial?: string) {
+  return [size ? `Size ${size}` : null, color, serial].filter(Boolean).join(" · ");
+}
+
 export default async function AccountWardrobePage() {
   const user = await requirePageUser();
-
   return (
-    <>
-      <PageIntro eyebrow="Your account" title="My wardrobe">
-        <p>Your pieces and their verified garment serials.</p>
-      </PageIntro>
-      <section className="page-content">
-        <AccountNavigation active="wardrobe" />
-        <Suspense fallback={<div className="content-card" role="status">Loading wardrobe…</div>}>
+    <AccountProfileShell user={user} active="wardrobe">
+      <section className={styles.body} aria-labelledby="wardrobe-title">
+        <header className={styles.bodyLead}>
+          <h2 id="wardrobe-title">My wardrobe</h2>
+          <Link href="/account/transfers">Ownership transfers <ArrowUpRight size={15} aria-hidden="true" /></Link>
+        </header>
+        <Suspense fallback={<p role="status">Loading wardrobe…</p>}>
           <WardrobeItems userId={user.id} />
         </Suspense>
       </section>
-    </>
+    </AccountProfileShell>
   );
 }
 
 async function WardrobeItems({ userId }: { userId: string }) {
-  const items = await getUserWardrobe(userId);
-  return items.length === 0 ? (
-    <div className="content-card">
-      <EmptyState
-        title="Your wardrobe is waiting."
-        description="Pieces linked to your account will appear here."
-      />
-    </div>
-  ) : (
-    <div className="account-record-list">
-      {items.map((item) => (
-        <article className="content-card account-record" key={item.product_item_id}>
-          <div>
-            <p className="eyebrow">Owned piece</p>
-            <h2>{item.product_name}</h2>
-            <p>
-              {item.variant_size ? `Size ${item.variant_size}` : "Size not specified"}
-              {item.variant_color ? ` / ${item.variant_color}` : ""}
-            </p>
-          </div>
-          <dl>
-            <div><dt>Serial number</dt><dd>{item.serial_number}</dd></div>
-            <div><dt>Ownership started</dt><dd>{item.owned_since}</dd></div>
-            <div><dt>NFC tag</dt><dd>{item.nfc_status ?? "Not linked"}</dd></div>
-          </dl>
+  const [owned, purchased] = await Promise.all([getUserWardrobe(userId), getWardrobePurchases(getDatabase(), userId)]);
+  if (!owned.length && !purchased.length) {
+    const suggestions = await getPublishedProducts("", { limit: 6 });
+    return (
+      <>
+        <p className={styles.intro}>Your wardrobe is empty. Approved purchases and claimed garments show up here.</p>
+        <section aria-labelledby="wardrobe-suggestions">
+          <header className={styles.bodyLead}>
+            <h3 id="wardrobe-suggestions">Pieces to start with</h3>
+            <Link href="/products">Shop all <ArrowUpRight size={15} aria-hidden="true" /></Link>
+          </header>
+          {suggestions.length > 0 ? <FloatingProductGrid products={suggestions} label="Wardrobe suggestions" wardrobe />
+            : <p>New pieces will be here when they’re available.</p>}
+        </section>
+      </>
+    );
+  }
+
+  const imageFor = await getWardrobeMedia([...owned.map((item) => item.product_id), ...purchased.map((item) => item.productId)]);
+  const products = [
+    ...owned.map((item) => {
+      const href = `/piece/${encodeURIComponent(item.public_id)}`;
+      const date = formatDate(item.owned_since);
+      return {
+        id: `owned:${item.product_item_id}`, name: item.product_name, slug: item.product_slug, href,
+        ...imageFor(item.product_id, item.variant_color),
+        details: <div className={styles.pieceDetails}>
+          <p>{variantLabel(item.variant_size, item.variant_color, item.serial_number)}</p>
+          <p className={styles.status}>{date ? `Owned since ${date}` : "Claimed ownership"}</p>
+        </div>,
+        actions: <details className={styles.pieceActions}>
+          <summary>Transfer ownership</summary>
           <TransferOwnershipForm publicId={item.public_id} />
-        </article>
-      ))}
-    </div>
+        </details>,
+      };
+    }),
+    ...purchased.map((item) => {
+      const order = `/account/orders/${encodeURIComponent(item.orderId)}`;
+      const date = formatDate(item.purchasedAt);
+      const variant = variantLabel(item.size, item.color);
+      return {
+        id: `purchase:${item.id}`, name: item.productName, slug: item.productSlug,
+        href: item.productVisible ? `/products/${encodeURIComponent(item.productSlug)}` : order,
+        ...imageFor(item.productId, item.color),
+        details: <div className={styles.pieceDetails}>
+          {variant && <p>{variant}</p>}
+          <p className={styles.status}>Purchased{item.quantity > 1 ? ` × ${item.quantity}` : ""}</p>
+          {date && <p>{date}</p>}
+          {item.publicId ? <Link href={`/piece/${encodeURIComponent(item.publicId)}/claim`}>Claim with Owner Code</Link>
+            : <Link href={order}>View order</Link>}
+        </div>,
+      };
+    }),
+  ];
+  return (
+    <>
+      {purchased.some((item) => item.publicId) && <p className={styles.intro}>Use your emailed Owner Code to claim an eligible garment and unlock transfers.</p>}
+      <FloatingProductGrid products={products} label="Your wardrobe pieces" wardrobe />
+    </>
   );
 }

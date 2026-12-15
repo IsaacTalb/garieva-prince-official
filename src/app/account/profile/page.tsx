@@ -1,6 +1,6 @@
-import { AccountNavigation } from "@/components/account/account-navigation";
+import { AccountProfileShell } from "@/components/account/account-profile-shell";
+import styles from "@/components/account/account-profile-shell.module.css";
 import { ProfileForm } from "@/components/account/profile-form";
-import { PageIntro } from "@/components/shared/page-intro";
 import { requirePageUser } from "@/lib/auth/session";
 import type { ProfileInput } from "@/schemas/user";
 
@@ -27,17 +27,16 @@ export default async function AccountProfilePage() {
   };
 
   return (
-    <>
-      <PageIntro eyebrow="Your account" title="Profile settings">
+    <AccountProfileShell user={user} active="profile">
+      <section className={`${styles.body} ${styles.settingsPanel}`} aria-labelledby="profile-settings">
+        <h2 id="profile-settings">Edit profile info</h2>
         <p>Manage your personal details and what others can see.</p>
-      </PageIntro>
-      <section className="page-content">
-        <AccountNavigation active="profile" />
-        <section className="content-card">
-          <h2>Personal details</h2>
-          <ProfileForm initialProfile={profile} />
-        </section>
+        {user.email && <p>Account email: {user.email}</p>}
+        <ProfileForm initialProfile={profile} />
       </section>
-    </>
+      <form action="/api/auth/logout" method="post" className={styles.utility}>
+        <button type="submit" className="outline-button">Sign out</button>
+      </form>
+    </AccountProfileShell>
   );
 }
