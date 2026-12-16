@@ -63,13 +63,15 @@ export default async function AdminOrderDetailPage({
           </div>
           {canReview && payment.proof_submitted_at != null && <div className="content-card">
             <h2>Customer’s payment screenshot</h2>
-            <p>Compare the screenshot with the actual transaction in the merchant bank or wallet before approving.</p>
-            <a className="outline-button" href={`/api/admin/orders/${encodeURIComponent(order.id)}/payment-proof`}
+            <p>{payment.replacement_reason ? "The buyer has been asked to replace this screenshot. Do not reconcile it yet." : "Compare the screenshot with the actual transaction in the merchant bank or wallet before approving."}</p>
+            <a className="outline-button" href={`/api/admin/orders/${encodeURIComponent(order.id)}/payment-proof?revision=${String(payment.proof_revision)}`}
               target="_blank" rel="noreferrer">View private screenshot</a>
           </div>}
           {canReview && payment.status !== "cancelled" && <PaymentReviewForm orderId={order.id} amount={Number(payment.amount)}
             note={String(payment.payment_note)} pending={payment.status === "pending"} emailState={String(payment.email_state)}
-            awaitingProof={payment.delivery_city != null && payment.proof_submitted_at == null} />}
+            awaitingProof={payment.delivery_city != null && payment.proof_submitted_at == null}
+            proofRevision={payment.proof_revision != null ? Number(payment.proof_revision) : undefined}
+            replacementRequested={payment.replacement_reason != null} />}
         </>}
         {recovery.length > 0 && <OrderOwnerCode orderId={order.id} items={recovery} />}
         {challansAvailable ? <DeliveryChallanAdmin

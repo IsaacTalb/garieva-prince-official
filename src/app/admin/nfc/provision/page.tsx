@@ -50,7 +50,9 @@ export default async function NfcProvisioningPage({
     unavailableNfcProvisioningAdapter.getReaderConnection(),
   ]);
   const selectedId = typeof query.item === "string" ? query.item : undefined;
-  const selectedItem = items.find((item) => item.productItemId === selectedId);
+  const listedItem = items.find((item) => item.productItemId === selectedId);
+  const selectedItem = listedItem ?? (selectedId && selectedId.length <= 255 ? (await getNfcInventory(selectedId))[0] : undefined);
+  const selectableItems = selectedItem && !listedItem ? [selectedItem, ...items] : items;
 
   return (
     <>
@@ -84,17 +86,17 @@ export default async function NfcProvisioningPage({
               <option disabled value="">
                 Select a registered garment
               </option>
-              {items.map((item) => (
+              {selectableItems.map((item) => (
                 <option key={item.productItemId} value={item.productItemId}>
                   {item.serialNumber} — {item.productName}
                 </option>
               ))}
             </select>
-            <button className="primary-link" type="submit" disabled={items.length === 0}>
+            <button className="primary-link" type="submit" disabled={selectableItems.length === 0}>
               Load item
             </button>
           </form>
-          {items.length === 0 ? (
+          {selectableItems.length === 0 ? (
             <EmptyState
               title="No garment items available."
               description="Register a physical item before starting its provisioning workflow."

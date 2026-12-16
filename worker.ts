@@ -5,6 +5,7 @@ import {
   dispatchRestockNotifications,
   type RestockDatabase,
 } from "./src/lib/restock/notifications";
+import { sheetsConfiguration, syncSheetsSnapshot, shouldRunDailySheetsSync, type SheetsEnvironment } from "./src/lib/admin/sheets-sync";
 import { sendRestockEmail } from "./src/lib/restock/email";
 import { createRestockUnsubscribeToken } from "./src/lib/restock/unsubscribe-token";
 
@@ -18,7 +19,7 @@ type D1Binding = {
   prepare(query: string): D1Statement;
   batch(statements: D1Statement[]): Promise<{ meta?: { changes?: number } }[]>;
 };
-type WorkerEnv = {
+type WorkerEnv = SheetsEnvironment & {
   DB: D1Binding;
   AUTH_SESSION_SECRET?: string;
   BREVO_API_KEY?: string;
@@ -77,9 +78,10 @@ function createDatabase(binding: D1Binding): RestockDatabase {
 
 const worker = {
   fetch: handler.fetch,
-  scheduled(_event: ScheduledEvent, env: WorkerEnv, context: ScheduledContext) {
+  scheduled(event: ScheduledEvent, env: WorkerEnv, context: ScheduledContext) {
+    const database = createDatabase(env.DB);
     context.waitUntil(
-      dispatchRestockNotifications(createDatabase(env.DB), {
+      dispatchRestockNotifications(database, {
         createUnsubscribeToken: (subscriptionId) =>
           createRestockUnsubscribeToken(
             subscriptionId,
@@ -96,6 +98,18 @@ const worker = {
         console.info("Restock notification batch completed.", result);
       }),
     );
+    if (shouldRunDailySheetsSync(env, event.scheduledTime)) {
+      const config = sheetsConfiguration(env);
+      if (!config) {
+        console.error("GP daily Sheets refresh skipped: destination or credentials unavailable.");
+        return;
+      }
+      context.waitUntil(syncSheetsSnapshot(database, config, event.scheduledTime)
+        .then(({ from, to, receiptDays, trackingOrders }) => {
+          console.info("GP daily Sheets snapshot refreshed.", { from, to, receiptDays, trackingOrders });
+        })
+        .catch(() => { console.error("GP daily Sheets snapshot could not be refreshed."); }));
+    }
   },
 };
 export default worker;

@@ -15,7 +15,7 @@ import {
   cancelCheckoutOrder,
 } from "../src/lib/checkout/review-actions";
 import { notifyVerifiedOrderUsingDatabase } from "../src/lib/checkout/notification";
-import { getCheckoutProof, getOwnedCheckoutProofOrder, saveOwnedCheckoutProof } from "../src/lib/checkout/payment-proof";
+import { getCheckoutProof, getOwnedCheckoutProofOrder, requestProofReplacement, saveOwnedCheckoutProof } from "../src/lib/checkout/payment-proof";
 import { matchesProofImage } from "../src/lib/checkout/proof-image";
 import { fetchMerchantQr } from "../src/lib/checkout/qr-image";
 import { getOrderCodeRecovery } from "../src/lib/nfc/order-code-recovery";
@@ -347,6 +347,7 @@ test("admin approval requires the expected amount and note and rejects reused tr
       amount: 75_000,
       note: String(first?.order_number),
       transaction: "BANK-TXN-001",
+      proofRevision: 1,
       deliveryFee: 4_000,
       courier: "Synthetic Courier",
       tracking: "TRACK-001",
@@ -583,6 +584,58 @@ test("order recovery lists only eligible unclaimed paid allocations without expo
     assert.deepEqual(await getOrderCodeRecovery(database, id), [{ ...eligible, state: "active" }]);
     execute("INSERT INTO ownerships (id,product_item_id,user_id,acquisition_type) VALUES ('owned','item-nfc-1','customer-1','original_purchase')");
     assert.deepEqual(await getOrderCodeRecovery(database, id), []);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("a requested replacement retains the original privately and blocks stale approvals", async () => {
+  const { database, sqlite } = await createDatabase();
+  try {
+    const orderId = crypto.randomUUID();
+    const order = await placeCheckoutUsingDatabase(checkoutInput(orderId, "product-75k", "cod"),
+      { id: "customer-1", email: "one@example.test" }, database, deliveryConfig);
+    const orderToApprove = { id: orderId, status: "pending", payment_status: "pending", amount: 10_000, payment_note: String(order?.payment_note) };
+    const approval = { amount: 10_000, note: String(order?.payment_note), transaction: "SYNTHETIC-042", deliveryFee: 500,
+      courier: "", tracking: "", proofRevision: 1 };
+    const images = new Map<string, Uint8Array>();
+    const storage = {
+      async put(key: string, _mime: string, data: Uint8Array) { images.set(key, data); },
+      async remove(key: string) { images.delete(key); },
+    };
+    const upload = { db: database, storage, orderId, userId: "customer-1", contentType: "image/jpeg" as const,
+      bytes: Uint8Array.from([255, 216, 255, 0, 1]) };
+    await saveOwnedCheckoutProof(upload);
+    const original = await getCheckoutProof(database, orderId);
+    assert.equal(original?.revision, 1);
+    assert.equal(await requestProofReplacement(database, orderId, 2, "unreadable"), false);
+    assert.equal(await requestProofReplacement(database, orderId, 1, "wrong_receipt"), true);
+    assert.equal(await requestProofReplacement(database, orderId, 1, "missing_details"), false);
+    assert.equal((await getCheckoutPaymentUsingDatabase(orderId, "customer-1", database))?.replacement_reason, "wrong_receipt");
+    assert.equal(await getCheckoutPaymentUsingDatabase(orderId, "customer-2", database), null);
+    assert.equal(await approveCheckoutPayment(database, orderToApprove, "admin-test", approval), "proof-changed");
+    assert.equal(await saveOwnedCheckoutProof({ ...upload, userId: "customer-2", revision: 1 }), null);
+    assert.equal(await saveOwnedCheckoutProof({ ...upload, revision: 2 }), null);
+    assert.equal(images.size, 1);
+    const replacement = { ...upload, bytes: Uint8Array.from([255, 216, 255, 0, 2]), revision: 1 };
+    const [date1, date2] = await Promise.all([saveOwnedCheckoutProof(replacement), saveOwnedCheckoutProof(replacement)]);
+    assert.ok(date1);
+    assert.equal(date1, date2);
+    const current = await getCheckoutProof(database, orderId);
+    assert.equal(current?.revision, 2);
+    assert.equal(current?.replacement_requested_at, null);
+    assert.notEqual(current?.object_key, original?.object_key);
+    assert.equal(images.size, 2);
+    const publicPayment = await getCheckoutPaymentUsingDatabase(orderId, "customer-1", database);
+    assert.equal(publicPayment?.payment_status, "pending");
+    assert.equal(publicPayment?.replacement_reason, null);
+    assert.ok(!Object.hasOwn(publicPayment!, "object_key"));
+    const [history] = await database`SELECT object_key, replacement_reason FROM checkout_payment_proof_history WHERE order_id=${orderId} AND revision=1`;
+    assert.equal(history.object_key, original?.object_key);
+    assert.equal(history.replacement_reason, "wrong_receipt");
+    assert.equal(await approveCheckoutPayment(database, orderToApprove, "admin-test", approval), "proof-changed");
+    assert.equal(await approveCheckoutPayment(database, orderToApprove, "admin-test", { ...approval, proofRevision: 2 }), "approved");
+    assert.equal(await requestProofReplacement(database, orderId, 2, "unreadable"), false);
   } finally {
     sqlite.close();
   }

@@ -58,3 +58,21 @@
   Code recovery** on its order. A valid code blocks replacement; an expired
   code can be emailed after the operator confirms. Test with a controlled
   inbox only. Sending a code does not verify the tag or claim the garment.
+
+## Additional overnight checks
+
+- Apply and verify D1 migrations **0027–0029** only after the production backup
+  has been reviewed. The Worker deployment is a separate confirmation. The
+  checkout table additions preserve old pending orders and their payment notes.
+- For a wrong or unreadable screenshot, the reviewer can request a replacement
+  while the order stays pending. The customer sees it in **My Orders** and
+  should not pay again. Test that the replaced file is retained privately, the
+  stale version cannot approve the order, and the final action still requires
+  bank reconciliation.
+- Test batch registration of a real-looking serial and product/variant with
+  disposable records in **NFC inventory**. It registers physical identities as
+  manufacturing records, not programmed or verified tags. The physical-tag
+  pilot still gates production authentication.
+- Enable the new Sheets snapshot only after an approved workbook, dedicated
+  tabs and setup in [Google Sheets handoff](GOOGLE_SHEETS_HANDOFF.md). Test a
+  repeated refresh on a separate workbook before approving the scheduled job.

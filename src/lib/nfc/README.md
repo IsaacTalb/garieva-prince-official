@@ -67,3 +67,16 @@ confirm a repeated proof is rejected and ordinary link visits remain
 unverified. Verify the separate purchase-to-owner-code flow with test data
 before attempting any production batch. Do not save keys, claim codes, or
 signed tap payloads in pilot notes.
+
+## Registering garment identities
+
+At `/admin/nfc`, administrators can select one catalog product/variant and
+register up to 25 physical serials at once. Serials are trimmed, normalized
+to uppercase and must be unique across the catalog. A duplicate or
+unavailable variant rejects the whole batch. Each successful registration
+adds an activity entry and creates a random public ID in manufacturing state.
+
+This does not create `nfc_tags`, establish an ownership claim, allocate a
+garment to an order, change sellable inventory, or verify a real chip.
+Use the provisioning checklist to prepare a registered item for a separate
+authorized hardware workflow.

@@ -224,7 +224,7 @@ export type NfcInventoryRow = {
   sdmEnabled: boolean;
 };
 
-export async function getNfcInventory(): Promise<NfcInventoryRow[]> {
+export async function getNfcInventory(itemId: string | null = null): Promise<NfcInventoryRow[]> {
   const db = getDatabase();
   const rows = await db`
     SELECT
@@ -242,6 +242,7 @@ export async function getNfcInventory(): Promise<NfcInventoryRow[]> {
     JOIN products p ON p.id = pi.product_id
     LEFT JOIN product_variants pv ON pv.id = pi.variant_id
     LEFT JOIN nfc_tags nt ON nt.product_item_id = pi.id
+    WHERE (${itemId} IS NULL OR pi.id = ${itemId})
     ORDER BY pi.serial_number ASC
     LIMIT 200
   `;
@@ -257,4 +258,24 @@ export async function getNfcInventory(): Promise<NfcInventoryRow[]> {
     keyVersion: row.key_version == null ? null : Number(row.key_version),
     sdmEnabled: Number(row.sdm_enabled) === 1,
   }));
+}
+
+export async function getGarmentRegistrationOptions() {
+  const db = getDatabase();
+  const rows = await db`
+    SELECT p.id AS product_id, p.name, v.id AS variant_id, v.color_name, v.size
+    FROM products p
+    LEFT JOIN product_variants v ON v.product_id = p.id AND v.is_active = 1
+    WHERE p.catalog_removed_at IS NULL
+    ORDER BY p.name COLLATE NOCASE, p.id, v.color_name, v.size, v.id
+  `;
+  return rows.map((row) => {
+    const variantId = row.variant_id == null ? null : String(row.variant_id);
+    const variantLabel = [row.color_name, row.size].filter(Boolean).join(" / ");
+    return {
+      productId: String(row.product_id),
+      variantId,
+      label: [row.name, variantLabel || (variantId ? "Standard variant" : "")].filter(Boolean).join(" · "),
+    };
+  });
 }

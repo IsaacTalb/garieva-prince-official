@@ -4,12 +4,15 @@ import { AccessError } from "@/lib/auth/session";
 import { requireAdminCapability } from "@/lib/auth/admin-capabilities";
 import { getDatabase } from "@/lib/db/d1/client";
 import { getPaymentReview, notifyVerifiedOrder } from "@/lib/checkout/review";
+import { requestProofReplacement } from "@/lib/checkout/payment-proof";
+import { proofReplacementReasons } from "@/lib/checkout/proof-image";
 import { approveCheckoutPayment, cancelCheckoutOrder } from "@/lib/checkout/review-actions";
 
 const orderId = z.string().min(1).max(255);
+const proofRevision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const input = z.discriminatedUnion("action", [
   z.strictObject({
-    action: z.literal("approve"), orderId,
+    action: z.literal("approve"), orderId, proofRevision: proofRevision.optional(),
     amount: z.number().int().min(1),
     note: z.string().trim().min(1).max(80),
     transaction: z.string().trim().min(3).max(120),
@@ -17,12 +20,17 @@ const input = z.discriminatedUnion("action", [
     courier: z.string().trim().max(100),
     tracking: z.string().trim().max(120),
   }),
+  z.strictObject({ action: z.literal("request_replacement"), orderId, proofRevision, reason: z.enum(proofReplacementReasons) }),
   z.strictObject({ action: z.literal("cancel"), orderId, reason: z.string().trim().min(3).max(300) }),
   z.strictObject({ action: z.literal("retry_email"), orderId }),
 ]);
 
 export async function POST(request: Request) {
   try {
+    const origin = request.headers.get("origin");
+    if ((origin && origin !== new URL(request.url).origin) || request.headers.get("sec-fetch-site") === "cross-site") {
+      return adminError("Cross-origin request denied.", 403);
+    }
     const admin = await requireAdminCapability("payment:review");
     const parsed = input.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return adminError("Review the submitted payment fields.", 400);
@@ -42,6 +50,14 @@ export async function POST(request: Request) {
     }
 
     const db = getDatabase();
+    if (data.action === "request_replacement") {
+      const requested = await requestProofReplacement(db, data.orderId, data.proofRevision, data.reason);
+      if (!requested) return adminError("The payment or screenshot changed. Reload the order.", 409);
+      return adminMutation({
+        admin_user_id: admin.id, action: "updated", entity_type: "checkout_order", entity_id: data.orderId,
+        summary: "Requested a replacement payment screenshot.",
+      }, "Replacement requested in My Orders. Payment status has not changed.", { id: data.orderId });
+    }
     if (data.action === "cancel") {
       const cancelled = await cancelCheckoutOrder(db, data.orderId, admin.id, data.reason);
       if (!cancelled) return adminError("This payment has already been reviewed.", 409);
@@ -55,6 +71,7 @@ export async function POST(request: Request) {
     if (approval === "mismatch") {
       return adminError("The received amount and bank note must match this order.", 409);
     }
+    if (approval === "proof-changed") return adminError("The screenshot changed or needs replacement. Reload the order and review the current screenshot.", 409);
     if (approval === "proof-required") return adminError("The buyer hasn’t uploaded payment proof yet.", 409);
     if (approval === "duplicate-transaction") {
       return adminError("That bank transaction has already been matched to an order.", 409);

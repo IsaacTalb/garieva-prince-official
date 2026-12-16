@@ -60,10 +60,12 @@ export default async function AccountOrderDetailPage({
             Back to order history
           </Link>
         </article>
-        {payment && <PaymentInstructions receipt={{
+        {payment && <PaymentInstructions key={`${String(payment.proof_revision)}:${String(payment.replacement_reason)}`} receipt={{
           id: String(payment.id), order_number: String(payment.order_number), total_amount: Number(payment.total_amount),
           amount: Number(payment.amount), balance_due: Number(payment.balance_due), payment_note: String(payment.payment_note),
           proof_submitted_at: typeof payment.proof_submitted_at === "string" ? payment.proof_submitted_at : null,
+          proof_revision: payment.proof_revision != null ? Number(payment.proof_revision) : null,
+          replacement_reason: typeof payment.replacement_reason === "string" ? payment.replacement_reason : null,
         }} />}
       </section>
     </>

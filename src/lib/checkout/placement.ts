@@ -40,7 +40,7 @@ export async function getCheckoutPaymentUsingDatabase(
 ) {
   const [order] = await db`
     SELECT o.id, o.order_number, o.total_amount, o.payment_status, p.amount, p.method,
-           checkout.payment_note, checkout.balance_due, checkout.delivery_city, proof.submitted_at AS proof_submitted_at
+           checkout.payment_note, checkout.balance_due, checkout.delivery_city, proof.submitted_at AS proof_submitted_at, proof.revision AS proof_revision, proof.replacement_reason
     FROM orders o JOIN checkout_orders checkout ON checkout.order_id = o.id
     JOIN payments p ON p.order_id = o.id
     LEFT JOIN checkout_payment_proofs proof ON proof.order_id = o.id

@@ -1,9 +1,9 @@
 export type WorkspaceRole = "owner" | "admin" | "manager" | "stock_keeper" | "fulfillment";
-export type AdminCapability = "stock:write" | "fulfillment:manage" | "payment:review" | "staff:manage" | "reports:read";
+export type AdminCapability = "stock:write" | "fulfillment:manage" | "payment:review" | "staff:manage" | "reports:read" | "reports:sync";
 
 export function permitsWorkspace(role: WorkspaceRole, capability: AdminCapability): boolean {
   if (role === "owner") return true;
-  if (capability === "staff:manage") return false;
+  if (capability === "staff:manage" || capability === "reports:sync") return false;
   if (role === "admin" || role === "manager") return true; // Preserve existing administrator access.
   return (role === "stock_keeper" && capability === "stock:write") ||
     (role === "fulfillment" && capability === "fulfillment:manage");

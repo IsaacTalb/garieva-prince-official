@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Check, ChevronLeft, LockKeyhole, QrCode, ShoppingBag, Truck } from "lucide-react";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { allowsCashOnDelivery, deliveryCities, deliveryCityLabels, type DeliveryCity } from "@/lib/checkout/delivery-cities";
-import { isPaymentProofMime, maxPaymentProofBytes } from "@/lib/checkout/proof-image";
+import { isPaymentProofMime, maxPaymentProofBytes, proofReplacementExplanation, type ProofReplacementReason } from "@/lib/checkout/proof-image";
 import styles from "./checkout-flow.module.css";
 import { readCart, writeCart, type CartLine } from "./cart-storage";
 
@@ -21,6 +21,8 @@ type Receipt = {
   balance_due: number;
   payment_note: string;
   proof_submitted_at?: string | null;
+  proof_revision?: number | null;
+  replacement_reason?: string | null;
 };
 
 const formatMMK = (amount: number) => `${amount.toLocaleString("en-US")} MMK`;
@@ -167,7 +169,12 @@ export function CheckoutFlow({ checkout, signedIn = false, configured = false }:
 }
 
 export function PaymentInstructions({ receipt }: { receipt: Receipt }) {
-  const [submittedAt, setSubmittedAt] = useState(receipt.proof_submitted_at ?? null);
+  const reason = receipt.replacement_reason;
+  const [submittedAt, setSubmittedAt] = useState(reason ? null : receipt.proof_submitted_at ?? null);
+  const replacing = Boolean(reason && !submittedAt);
+  const explanation = reason && Object.hasOwn(proofReplacementExplanation, reason)
+    ? proofReplacementExplanation[reason as ProofReplacementReason]
+    : "The payment team could not use the previous screenshot.";
   const [proofError, setProofError] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -194,7 +201,10 @@ export function PaymentInstructions({ receipt }: { receipt: Receipt }) {
     setProofError("");
     try {
       const response = await fetch(`/api/account/orders/${encodeURIComponent(receipt.id)}/payment-proof`, {
-        method: "POST", headers: { "Content-Type": file.type }, body: file,
+        method: "POST", headers: {
+          "Content-Type": file.type,
+          ...(replacing && receipt.proof_revision ? { "X-Payment-Proof-Revision": String(receipt.proof_revision) } : {}),
+        }, body: file,
       });
       const result = await response.json();
       if (!response.ok || typeof result.submittedAt !== "string") {
@@ -221,6 +231,27 @@ export function PaymentInstructions({ receipt }: { receipt: Receipt }) {
       </div>
     </section>;
   }
+
+  const proofForm = (
+    <form className={`${styles.checkoutForm} ${styles.proofForm}`} onSubmit={uploadProof}>
+      <label>Payment screenshot <span>JPG, PNG or WebP, up to 5 MiB</span>
+        <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required disabled={uploading} />
+      </label>
+      <button type="submit" className={`primary-link ${styles.action}`} disabled={uploading}>
+        {uploading ? "Uploading…" : replacing ? "Submit replacement screenshot" : "Submit payment proof"} <ArrowRight size={17} aria-hidden="true" />
+      </button>
+      {proofError && <p className={styles.error} role="alert">{proofError}</p>}
+    </form>
+  );
+  if (replacing) return <section className={styles.flow}>
+    <CheckoutSteps current={3} />
+    <div className={styles.panel}>
+      <p className="eyebrow">Order {receipt.order_number}</p>
+      <h2>Replace your payment screenshot</h2>
+      <p>{explanation} Upload a clearer copy of your original receipt. <strong>Do not pay again.</strong></p>
+      {proofForm}
+    </div>
+  </section>;
 
   return <section className={styles.flow}>
     <CheckoutSteps current={2} />
@@ -249,15 +280,7 @@ export function PaymentInstructions({ receipt }: { receipt: Receipt }) {
         <header className={styles.panelHeading}><div><p className="eyebrow">03 · After you pay</p>
           <h2 id="checkout-proof-title">Upload payment screenshot</h2></div></header>
         <p>Make sure the payment amount and note are visible. Only authorized staff can view your screenshot.</p>
-        <form className={`${styles.checkoutForm} ${styles.proofForm}`} onSubmit={uploadProof}>
-          <label>Payment screenshot <span>JPG, PNG or WebP, up to 5 MiB</span>
-            <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required disabled={uploading} />
-          </label>
-          <button type="submit" className={`primary-link ${styles.action}`} disabled={uploading}>
-            {uploading ? "Uploading…" : "Submit payment proof"} <ArrowRight size={17} aria-hidden="true" />
-          </button>
-          {proofError && <p className={styles.error} role="alert">{proofError}</p>}
-        </form>
+        {proofForm}
         <Link className={styles.back} href={orderPath}>Finish later from your order</Link>
       </section>
     </div>

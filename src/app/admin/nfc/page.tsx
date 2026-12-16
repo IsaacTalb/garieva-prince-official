@@ -2,25 +2,27 @@ import { requireAdminPage } from "@/lib/auth/session";
 import Link from "next/link";
 import { PageIntro } from "@/components/shared/page-intro";
 import { EmptyState } from "@/components/shared/empty-state";
-import { getNfcInventory } from "@/lib/nfc/repository";
+import { getGarmentRegistrationOptions, getNfcInventory } from "@/lib/nfc/repository";
+import { RegisterGarments } from "./register-garments";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "NFC inventory" };
 
 export default async function AdminNfcPage() {
   await requireAdminPage();
-  const items = await getNfcInventory();
+  const [items, options] = await Promise.all([getNfcInventory(), getGarmentRegistrationOptions()]);
   return (
     <>
       <PageIntro eyebrow="Garieva Prince operations" title="NFC inventory">
         <p>Review physical item assignments and NFC readiness.</p>
       </PageIntro>
-      <section className="page-content">
+      <section className="page-content nfc-inventory">
         <p>
           <Link className="primary-link" href="/admin/nfc/provision">
             Open provisioning workflow
           </Link>
         </p>
+        <RegisterGarments options={options} />
         {items.length === 0 ? (
           <EmptyState title="No garment items yet." description="Registered physical items will appear here." />
         ) : (

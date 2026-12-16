@@ -14,13 +14,16 @@ const privateHeaders = {
   "Cross-Origin-Resource-Policy": "same-origin",
 };
 
-export async function GET(_request: Request, { params }: { params: Promise<{ orderId: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
   try {
     await requireAdminCapability("payment:review");
     const { orderId } = await params;
     if (!z.uuid().safeParse(orderId).success) return new Response(null, { status: 404, headers: privateHeaders });
     const proof = await getCheckoutProof(getDatabase(), orderId);
     if (!proof || !isPaymentProofMime(proof.content_type)) return new Response(null, { status: 404, headers: privateHeaders });
+    if (new URL(request.url).searchParams.get("revision") !== String(proof.revision)) {
+      return new Response("The screenshot changed. Reload the order to view the current screenshot.", { status: 409, headers: privateHeaders });
+    }
     const key = String(proof.object_key);
     const prefix = `checkout-proofs/${orderId}/`;
     const extension = proofImageExtensions[proof.content_type];

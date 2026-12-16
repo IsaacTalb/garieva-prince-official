@@ -20,13 +20,13 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
   const [available] = await db`SELECT 1 FROM sqlite_master WHERE name='checkout_payment_proofs' AND type='table'`;
   const rows = available ? await db`
     SELECT o.id, o.order_number, p.method, p.amount, o.payment_status,
-           proof.submitted_at, checkout.delivery_city
+           proof.submitted_at, checkout.delivery_city, proof.replacement_requested_at
     FROM checkout_orders checkout JOIN orders o ON checkout.order_id=o.id JOIN payments p ON p.order_id=o.id
     LEFT JOIN checkout_payment_proofs proof ON proof.order_id=o.id
     WHERE CASE ${filter}
-      WHEN 'waiting' THEN o.status='pending' AND o.payment_status='pending' AND proof.order_id IS NULL AND checkout.delivery_city IS NOT NULL
+      WHEN 'waiting' THEN o.status='pending' AND o.payment_status='pending' AND ((proof.order_id IS NULL AND checkout.delivery_city IS NOT NULL) OR proof.replacement_requested_at IS NOT NULL)
       WHEN 'processed' THEN o.payment_status != 'pending'
-      ELSE o.status='pending' AND o.payment_status='pending' AND (proof.order_id IS NOT NULL OR checkout.delivery_city IS NULL)
+      ELSE o.status='pending' AND o.payment_status='pending' AND proof.replacement_requested_at IS NULL AND (proof.order_id IS NOT NULL OR checkout.delivery_city IS NULL)
     END
     ORDER BY COALESCE(proof.submitted_at, o.created_at) DESC, o.id DESC
     LIMIT ${pageSize + 1} OFFSET ${(page - 1) * pageSize}
@@ -48,7 +48,7 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
           {rows.slice(0, pageSize).map((row) => <article className="content-card account-record" key={String(row.id)}>
             <div><h2>Order {String(row.order_number)}</h2>
               <p>{row.method === "cod" ? "COD deposit" : "Full MMQR"} · {Number(row.amount).toLocaleString("en-US")} MMK</p>
-              <p>{row.submitted_at != null ? "Screenshot received" : row.delivery_city == null ? "Legacy checkout" : "No screenshot"} · {String(row.payment_status)}</p>
+              <p>{row.replacement_requested_at != null ? "Replacement requested" : row.submitted_at != null ? "Screenshot received" : row.delivery_city == null ? "Legacy checkout" : "No screenshot"} · {String(row.payment_status)}</p>
             </div>
             <Link className="outline-button" href={`/admin/orders/${encodeURIComponent(String(row.id))}`}>Open order</Link>
           </article>)}
