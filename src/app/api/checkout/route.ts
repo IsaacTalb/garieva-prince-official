@@ -1,4 +1,5 @@
 import { AccessError, requireUser } from "@/lib/auth/session";
+import { isCheckoutProofStorageConfigured } from "@/lib/checkout/config";
 import { CheckoutError, checkoutInput, placeCheckout } from "@/lib/checkout/orders";
 
 export async function POST(request: Request) {
@@ -7,6 +8,9 @@ export async function POST(request: Request) {
     const parsed = checkoutInput.safeParse(await request.json().catch(() => null));
     if (!parsed.success || !user.email) return Response.json({ error: "Check your cart and delivery details." }, { status: 400 });
 
+    if (!isCheckoutProofStorageConfigured()) {
+      return Response.json({ error: "Checkout is temporarily unavailable." }, { status: 503 });
+    }
     const order = await placeCheckout(parsed.data, { id: user.id, email: user.email });
     return Response.json({ order }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

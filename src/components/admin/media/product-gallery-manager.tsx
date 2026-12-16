@@ -264,7 +264,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
                   if (asset) { setAssetUrl(asset.url); setAssetType(asset.type); }
                 }}><option value="">Choose a published file</option>{published.map(({ name, url }) => <option key={url} value={url}>{name}</option>)}</select></label>}
               </>}
-              <label>Alternative text<input name="alt" maxLength={500} defaultValue={panel.kind === "edit" ? panel.row.alt_text ?? "" : ""} /></label>
+              <label>Alternative text<input name="alt" maxLength={500} defaultValue={panel.kind === "edit" ? panel.row.alt_text ?? "" : ""} aria-describedby="product-gallery-alt-hint" /><small id="product-gallery-alt-hint">For Front and Back buttons on the storefront, give both photos the same color and start their descriptions with “Front:” or “Back:”.</small></label>
               {colorOptions.length > 0 && <label>Colorway
                 <select name="color" required={requiresColor}
                   defaultValue={panel.kind === "edit" ? savedColor(panel.row.color_variant) : ""}>

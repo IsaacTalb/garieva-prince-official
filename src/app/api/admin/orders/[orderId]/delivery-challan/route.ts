@@ -4,7 +4,8 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { z } from "zod";
-import { AccessError, requireAdmin } from "@/lib/auth/session";
+import { AccessError } from "@/lib/auth/session";
+import { requireAdminCapability } from "@/lib/auth/admin-capabilities";
 import { getDatabase } from "@/lib/db/d1/client";
 import {
   getCurrentDeliveryChallan,
@@ -70,9 +71,16 @@ function getUploadType(bytes: Uint8Array, mimeType: string): UploadType | null {
   return null;
 }
 
-async function authorizeAdmin() {
+async function authorizeAdmin(orderId: string) {
   try {
-    return { admin: await requireAdmin(), response: null };
+    const admin = await requireAdminCapability("fulfillment:manage");
+    if (admin.workspaceRole === "fulfillment") {
+      const db = getDatabase();
+      const [eligible] = await db`SELECT 1 FROM orders WHERE id = ${orderId}
+        AND payment_status = 'approved' AND status IN ('paid','processing','shipped','delivered')`;
+      if (!eligible) throw new AccessError(403);
+    }
+    return { admin, response: null };
   } catch (error) {
     if (error instanceof AccessError) {
       return {
@@ -87,9 +95,9 @@ async function authorizeAdmin() {
 type RouteContext = { params: Promise<{ orderId: string }> };
 
 export async function GET(_request: Request, { params }: RouteContext) {
-  const { admin, response } = await authorizeAdmin();
-  if (response) return response;
   const { orderId } = await params;
+  const { admin, response } = await authorizeAdmin(orderId);
+  if (response) return response;
   const parsedOrderId = orderIdSchema.safeParse(orderId);
   if (!parsedOrderId.success) {
     return adminError("Invalid order.", 400);
@@ -117,9 +125,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
 }
 
 export async function POST(request: Request, { params }: RouteContext) {
-  const { admin, response } = await authorizeAdmin();
-  if (response) return response;
   const { orderId } = await params;
+  const { admin, response } = await authorizeAdmin(orderId);
+  if (response) return response;
   const parsedOrderId = orderIdSchema.safeParse(orderId);
   if (!parsedOrderId.success) {
     return adminError("Invalid order.", 400);
@@ -261,9 +269,9 @@ export async function POST(request: Request, { params }: RouteContext) {
 }
 
 export async function DELETE(request: Request, { params }: RouteContext) {
-  const { admin, response } = await authorizeAdmin();
-  if (response) return response;
   const { orderId } = await params;
+  const { admin, response } = await authorizeAdmin(orderId);
+  if (response) return response;
   const parsedOrderId = orderIdSchema.safeParse(orderId);
   if (!parsedOrderId.success) {
     return adminError("Invalid order.", 400);

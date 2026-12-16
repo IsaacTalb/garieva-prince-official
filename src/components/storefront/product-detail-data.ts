@@ -6,6 +6,22 @@ export type DetailMedia = Pick<
   "id" | "url" | "thumbnail_url" | "alt_text" | "media_type" | "color_variant"
 >;
 
+export type GarmentView = "front" | "back";
+
+/** Only published stills explicitly labeled by the merchant represent garment sides. */
+export function garmentView(asset: Pick<DetailMedia, "media_type" | "alt_text">): GarmentView | null {
+  if (asset.media_type !== "image") return null;
+  const side = /^(front|back)(?:\s+view)?(?:\s*[:–—-]|\s*$)/i.exec(asset.alt_text?.trim() ?? "")?.[1];
+  return side ? side.toLowerCase() as GarmentView : null;
+}
+
+export function garmentViewAssets(media: DetailMedia[]) {
+  return {
+    front: media.find((asset) => garmentView(asset) === "front"),
+    back: media.find((asset) => garmentView(asset) === "back"),
+  };
+}
+
 export function colorKey(value: string | null): string {
   return value?.trim().toLowerCase() ?? "";
 }

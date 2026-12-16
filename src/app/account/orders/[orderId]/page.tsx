@@ -63,6 +63,7 @@ export default async function AccountOrderDetailPage({
         {payment && <PaymentInstructions receipt={{
           id: String(payment.id), order_number: String(payment.order_number), total_amount: Number(payment.total_amount),
           amount: Number(payment.amount), balance_due: Number(payment.balance_due), payment_note: String(payment.payment_note),
+          proof_submitted_at: typeof payment.proof_submitted_at === "string" ? payment.proof_submitted_at : null,
         }} />}
       </section>
     </>

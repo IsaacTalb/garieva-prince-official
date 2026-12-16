@@ -5,6 +5,7 @@ import {
   type NfcVerificationDependencies,
 } from "../src/lib/nfc/verify";
 import { unavailableNfcProvisioningAdapter } from "../src/lib/nfc/provisioning";
+import { formatNfcPilotReport } from "../src/lib/nfc/pilot";
 import type { NfcVerificationTarget } from "../src/lib/nfc/types";
 
 const target: NfcVerificationTarget = {
@@ -108,4 +109,13 @@ test("unavailable provisioning adapter makes no tag or provisioning claims", asy
   assert.equal(connection.state, "NOT_CONNECTED");
   assert.equal(read.state, "NOT_CONNECTED");
   assert.equal(provision.state, "NOT_CONNECTED");
+});
+
+test("operator NFC checklist never certifies a garment or implies a tag write", () => {
+  const report = formatNfcPilotReport(" GP001\n ", ["loose", "sewn"]);
+  assert.match(report, /Garment: GP001\n/);
+  assert.match(report, /\[ \] Confirm the finished badge/);
+  assert.match(report, /\[x\] Scan a loose badge/);
+  assert.match(report, /does not write or authenticate an NFC tag/);
+  assert.match(formatNfcPilotReport(null, []), /Sample not linked/);
 });

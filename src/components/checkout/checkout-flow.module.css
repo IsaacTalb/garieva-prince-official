@@ -1,0 +1,53 @@
+.paymentFrame {
+  display: grid;
+  justify-items: start;
+  gap: 0.9rem;
+  max-width: 42rem;
+}
+
+.referenceCard, .qrPanel {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.referenceCard {
+  width: 100%;
+  padding: 1rem;
+  background: #f6f6f6;
+  border-radius: 1rem;
+}
+
+.referenceCard strong {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.qrPanel {
+  padding-block: 0.5rem;
+}
+
+.qrPanel img {
+  display: block;
+  width: min(100%, 240px);
+  height: auto;
+  background: #fff;
+  padding: 0.5rem;
+}
+
+.proofForm {
+  width: 100%;
+  border-top: 1px solid #ddd;
+  padding-top: 1rem;
+}
+
+.proofForm input[type="file"] {
+  width: 100%;
+  max-width: 100%;
+}
+
+.help, .qrPanel small, .referenceCard small {
+  color: #4c4c4c;
+}

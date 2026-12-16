@@ -44,6 +44,14 @@ test("private wardrobe separates approved purchases from NFC ownership and never
     ["plain", 2, null], ["serial", 1, "piece-jacket-1"],
   ]);
   assert.deepEqual(await purchasesFor("empty"), []);
+  assert.equal(purchases.find(({ id }) => id === "serial")?.hasActiveClaimCode, false);
+  await db`INSERT INTO ownership_claim_codes (id, product_item_id, code_hash, status, expires_at)
+    VALUES ('expired','jacket-1','expired-hash','active',datetime('now','-1 day'))`;
+  assert.equal((await purchasesFor("buyer")).find(({ id }) => id === "serial")?.hasActiveClaimCode, false);
+  await db`UPDATE ownership_claim_codes SET status='expired' WHERE id='expired'`;
+  await db`INSERT INTO ownership_claim_codes (id, product_item_id, code_hash, status, expires_at)
+    VALUES ('replacement','jacket-1','new-hash','active',datetime('now','+1 day'))`;
+  assert.equal((await purchasesFor("buyer")).find(({ id }) => id === "serial")?.hasActiveClaimCode, true);
 
   await db`INSERT INTO ownerships (id,product_item_id,user_id,acquisition_type)
     VALUES ('first','jacket-1','buyer','original_purchase')`;

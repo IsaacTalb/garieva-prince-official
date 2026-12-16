@@ -437,3 +437,47 @@
 @media (forced-colors: active) {
   .productViewer .related.related[data-gp-glass] { background: Canvas; color: CanvasText; border-color: ButtonText; }
 }
+
+/* Garment sides and the media rail share one row to preserve the one-screen viewer. */
+.galleryToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  column-gap: 8px;
+}
+.galleryToolbar .rail { min-width: 0; }
+.viewSwitch {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid #ddd9d7;
+  border-radius: 999px;
+  background: rgb(241 238 236 / .72);
+  box-shadow: inset 0 1px 1px #fff, 0 2px 7px #28222413;
+}
+.viewSwitch button {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  background: transparent;
+  color: #26211f;
+  font: 650 .76rem/1 system-ui, sans-serif;
+}
+.viewSwitch button[aria-pressed="true"] {
+  border-color: #e3ddda;
+  background: #fff;
+  box-shadow: 0 1px 4px #2822241c;
+}
+@media (max-height: 539px) and (orientation: landscape) {
+  .viewSwitch button { min-height: 34px; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .viewSwitch { background: #fff; box-shadow: none; border-color: #6d655f; }
+  .viewSwitch button[aria-pressed="true"] { background: #26211f; color: #fff; box-shadow: none; }
+}
+@media (forced-colors: active) {
+  .viewSwitch { border-color: ButtonText; }
+  .viewSwitch button[aria-pressed="true"] { border-color: Highlight; }
+}

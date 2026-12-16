@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { DatabaseBatchStatement } from "@/lib/db/d1/client";
+import { allowsCashOnDelivery, deliveryCities, deliveryCityLabels } from "./delivery-cities";
 import { COD_DEPOSIT, formatMmkReference } from "./reference";
 
 type CheckoutRow = Record<string, unknown>;
@@ -18,6 +19,9 @@ export const checkoutInput = z.strictObject({
   name: z.string().trim().min(1).max(100),
   phone: z.string().trim().min(5).max(40),
   address: z.string().trim().min(5).max(500),
+  city: z.enum(deliveryCities),
+  township: z.string().trim().min(1).max(100),
+  locality: z.string().trim().max(100).optional(),
   deliveryOption: z.string().min(1).max(40),
   method: z.enum(["mmqr", "cod"]),
   lines: z.array(z.strictObject({
@@ -25,7 +29,7 @@ export const checkoutInput = z.strictObject({
     variantId: z.string().min(1).max(255).nullable(),
     quantity: z.number().int().min(1).max(20),
   })).min(1).max(20).refine((lines) => lines.reduce((sum, line) => sum + line.quantity, 0) <= 20),
-});
+}).refine((input) => input.city !== "other" || Boolean(input.locality));
 
 export class CheckoutError extends Error {}
 
@@ -36,9 +40,10 @@ export async function getCheckoutPaymentUsingDatabase(
 ) {
   const [order] = await db`
     SELECT o.id, o.order_number, o.total_amount, o.payment_status, p.amount, p.method,
-           checkout.payment_note, checkout.balance_due
+           checkout.payment_note, checkout.balance_due, checkout.delivery_city, proof.submitted_at AS proof_submitted_at
     FROM orders o JOIN checkout_orders checkout ON checkout.order_id = o.id
     JOIN payments p ON p.order_id = o.id
+    LEFT JOIN checkout_payment_proofs proof ON proof.order_id = o.id
     WHERE o.id = ${orderId} AND o.user_id = ${userId}
   `;
   return order ?? null;
@@ -55,6 +60,12 @@ export async function placeCheckoutUsingDatabase(
 
   const existing = await getCheckoutPaymentUsingDatabase(input.requestId, user.id, db);
   if (existing) return existing;
+  if (input.method === "cod" && !allowsCashOnDelivery(input.city)) {
+    throw new CheckoutError("Cash on delivery is only available in Yangon and Mandalay.");
+  }
+  const locality = input.city === "other" ? input.locality : deliveryCityLabels[input.city];
+  if (!locality) throw new CheckoutError("Enter the delivery city or town.");
+  const deliveryAddress = [input.address, input.township, locality].join(", ");
 
   const priced = await Promise.all(input.lines.map(async (line) => {
     const [row] = await db`
@@ -91,13 +102,14 @@ export async function placeCheckoutUsingDatabase(
   );
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    const reference = formatMmkReference(merchandiseTotal);
+    const orderNumber = formatMmkReference(merchandiseTotal);
+    const paymentReference = input.method === "cod" ? formatMmkReference(amount) : orderNumber;
     try {
       await db.batch([
         { query: "INSERT INTO orders (id,order_number,user_id,customer_name,customer_email,customer_phone,total_amount) VALUES (?,?,?,?,?,?,?)",
-          params: [id, reference, user.id, input.name, user.email, input.phone, merchandiseTotal] },
-        { query: "INSERT INTO checkout_orders (order_id,delivery_address,delivery_option,delivery_fee,payment_reference,payment_note,balance_due) VALUES (?,?,?,?,?,?,?)",
-          params: [id, input.address, delivery.label, delivery.fee, reference, input.method === "cod" ? "Deposit" : reference, merchandiseTotal - amount] },
+          params: [id, orderNumber, user.id, input.name, user.email, input.phone, merchandiseTotal] },
+        { query: "INSERT INTO checkout_orders (order_id,delivery_address,delivery_option,delivery_fee,payment_reference,payment_note,balance_due,delivery_city) VALUES (?,?,?,?,?,?,?,?)",
+          params: [id, deliveryAddress, delivery.label, delivery.fee, paymentReference, paymentReference, merchandiseTotal - amount, input.city] },
         ...items,
         { query: "INSERT INTO payments (id,order_id,method,amount) VALUES (?,?,?,?)", params: [crypto.randomUUID(), id, input.method, amount] },
       ]);

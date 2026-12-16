@@ -120,3 +120,30 @@
   .canvas.wardrobeCanvas .item:nth-child(odd) { margin-block-start: 0; }
   .canvas.wardrobeCanvas .item:nth-child(even) { margin-block-start: clamp(2.3rem, 12vw, 5.2rem); }
 }
+
+/* One frosted surface per control; keep the garments floating on a white canvas. */
+.showcase .canvas, .catalog .canvas {
+  background: radial-gradient(ellipse at 48% 30%, #fff 48%, #f6f6f7);
+}
+.viewAll,
+.catalogPages a,
+.catalogEmpty a {
+  padding-inline: 1rem;
+  border: 1px solid #25242a1a;
+  border-radius: 999px;
+  background: linear-gradient(153deg, #fff, #eaeaef9e);
+  box-shadow: inset 0 1px 0 #fff, 0 .3rem .9rem #22202b0b;
+  text-decoration: none;
+}
+.catalog .catalogSearch {
+  border-radius: 999px;
+  border-color: #23222a21;
+  background: linear-gradient(153deg, #fff, #eeeef3bf);
+  box-shadow: inset 0 1px 0 #fff, 0 .4rem 1.3rem #22202b12;
+}
+.catalog .catalogSearch:focus-within { outline: 2px solid #35343a; outline-offset: 3px; }
+@media (prefers-reduced-transparency: reduce) {
+  .showcase .canvas, .catalog .canvas, .viewAll, .catalogPages a, .catalogEmpty a, .catalog .catalogSearch {
+    background: #f7f7f8;
+  }
+}

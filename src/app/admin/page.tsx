@@ -1,7 +1,8 @@
 import { PageIntro } from "@/components/shared/page-intro";
 import { isPasswordStorageReady } from "@/lib/auth/password-accounts";
 import { getAdminDashboardMetrics, getOperationalMetrics } from "@/lib/admin/dashboard";
-import { requireAdminPage } from "@/lib/auth/session";
+import { requireAdminPageCapability } from "@/lib/auth/admin-capabilities";
+import { redirect } from "next/navigation";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
 import Link from "next/link";
@@ -25,7 +26,9 @@ function formatCount(value: number) {
 export default async function AdminPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   // Recheck at the page boundary; layouts are not a substitute for authorization.
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
-  await requireAdminPage();
+  const user = await requireAdminPageCapability();
+  if (user.workspaceRole === "stock_keeper") redirect("/admin/stock-room");
+  if (user.workspaceRole === "fulfillment") redirect("/admin/fulfillment");
   const metrics = await getAdminDashboardMetrics(getDatabase());
   const operations = await getOperationalMetrics(getDatabase(), await searchParams ?? {});
   const passwordReady = await isPasswordStorageReady().catch(() => null);

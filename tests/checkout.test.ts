@@ -5,6 +5,8 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   CheckoutError,
+  checkoutInput as checkoutInputSchema,
+  getCheckoutPaymentUsingDatabase,
   placeCheckoutUsingDatabase,
   type CheckoutDatabase,
 } from "../src/lib/checkout/placement";
@@ -13,6 +15,8 @@ import {
   cancelCheckoutOrder,
 } from "../src/lib/checkout/review-actions";
 import { notifyVerifiedOrderUsingDatabase } from "../src/lib/checkout/notification";
+import { getCheckoutProof, getOwnedCheckoutProofOrder, saveOwnedCheckoutProof } from "../src/lib/checkout/payment-proof";
+import { matchesProofImage } from "../src/lib/checkout/proof-image";
 import { fetchMerchantQr } from "../src/lib/checkout/qr-image";
 import { issueOwnershipClaimCode } from "../src/lib/nfc/claim-code-issuer";
 import {
@@ -153,7 +157,9 @@ function checkoutInput(
     requestId,
     name: "Synthetic Customer",
     phone: "09123456789",
-    address: "12 Test Street, Yangon",
+    address: "12 Test Street",
+    city: "yangon" as const,
+    township: "Kamayut",
     deliveryOption: "doorstep",
     method,
     lines: [{ productId, variantId, quantity: 1 }],
@@ -230,7 +236,8 @@ test("COD records exactly a 10,000 MMK deposit and the remaining merchandise bal
 
     assert.equal(Number(order?.total_amount), 195_000);
     assert.equal(Number(order?.amount), 10_000);
-    assert.equal(details.payment_note, "Deposit");
+    assert.match(String(details.payment_note), /^10K-\d{6}$/);
+    assert.equal(order?.payment_note, details.payment_note);
     assert.equal(Number(details.balance_due), 185_000);
     assert.equal(Number(details.delivery_fee), 4_000);
     assert.match(String(order?.order_number), /^195K-\d{6}$/);
@@ -317,6 +324,10 @@ test("admin approval requires the expected amount and note and rejects reused tr
       database,
       deliveryConfig,
     );
+    const proofFor = async (id: string) => database`
+      INSERT INTO checkout_payment_proofs (order_id, object_key, content_type, byte_length)
+      VALUES (${id}, ${`checkout-proofs/${id}/sample.png`}, 'image/png', 100)
+    `;
     const readPending = async (orderId: string) => {
       const [row] = await database`
         SELECT o.id, o.status, p.status AS payment_status, p.amount, checkout.payment_note
@@ -348,6 +359,12 @@ test("admin approval requires the expected amount and note and rejects reused tr
       await approveCheckoutPayment(database, await readPending(String(first?.id)), "admin-test", { ...approval, note: "wrong-note" }),
       "mismatch",
     );
+    assert.equal(
+      await approveCheckoutPayment(database, await readPending(String(first?.id)), "admin-test", approval),
+      "proof-required",
+    );
+    await proofFor(String(first?.id));
+    await proofFor(String(second?.id));
     assert.equal(
       await approveCheckoutPayment(database, await readPending(String(first?.id)), "admin-test", approval),
       "approved",
@@ -398,6 +415,9 @@ test("failed confirmation retries preserve approval, send required details, and 
       database,
       deliveryConfig,
     );
+    // Pretend this order was placed before the new migration: its note and
+    // the ability to reconcile it without screenshot must remain unchanged.
+    await database`UPDATE checkout_orders SET delivery_city=NULL, payment_note='Deposit' WHERE order_id=${String(order?.id)}`;
     const [pending] = await database`
       SELECT o.id, o.status, p.status AS payment_status, p.amount, checkout.payment_note
       FROM orders o JOIN payments p ON p.order_id=o.id
@@ -474,6 +494,69 @@ test("failed confirmation retries preserve approval, send required details, and 
   } finally {
     if (priorPepper === undefined) delete process.env.AUTH_OTP_PEPPER;
     else process.env.AUTH_OTP_PEPPER = priorPepper;
+    sqlite.close();
+  }
+});
+
+test("server rejects COD outside Yangon and Mandalay and persists delivery details for other-city MMQR", async () => {
+  const { database, sqlite } = await createDatabase();
+  try {
+    const input = {
+      ...checkoutInput(crypto.randomUUID(), "product-75k", "cod"),
+      city: "other" as const, township: "Aungmyethazan", locality: "Naypyitaw",
+    };
+    assert.equal(checkoutInputSchema.safeParse({ ...input, city: undefined }).success, false);
+    assert.equal(checkoutInputSchema.safeParse({ ...input, locality: undefined }).success, false);
+    const customer = { id: "customer-1", email: "one@example.test" };
+    await assert.rejects(placeCheckoutUsingDatabase(input, customer, database, deliveryConfig), /only available in Yangon and Mandalay/);
+    const full = await placeCheckoutUsingDatabase({ ...input, method: "mmqr" }, customer, database, deliveryConfig);
+    assert.equal(full?.amount, 75_000);
+    const [details] = await database`SELECT delivery_address, delivery_city FROM checkout_orders WHERE order_id=${input.requestId}`;
+    assert.equal(details.delivery_address, "12 Test Street, Aungmyethazan, Naypyitaw");
+    assert.equal(details.delivery_city, "other");
+    const cod = await placeCheckoutUsingDatabase({
+      ...input, requestId: crypto.randomUUID(), city: "mandalay", locality: undefined,
+    }, customer, database, deliveryConfig);
+    assert.equal(cod?.amount, 10_000);
+    assert.match(String(cod?.payment_note), /^10K-\d{6}$/);
+    assert.match(String(cod?.order_number), /^75K-\d{6}$/);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("proof storage binds to the buyer’s pending order and keeps a single durable receipt across retries", async () => {
+  const { database, sqlite } = await createDatabase();
+  try {
+    const orderId = crypto.randomUUID();
+    await placeCheckoutUsingDatabase(checkoutInput(orderId, "product-75k", "mmqr"),
+      { id: "customer-1", email: "one@example.test" }, database, deliveryConfig);
+    assert.equal(await getOwnedCheckoutProofOrder(database, orderId, "customer-2"), null);
+    const bytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+    assert.equal(matchesProofImage(bytes, "image/png"), true);
+    assert.equal(matchesProofImage(bytes, "image/jpeg"), false);
+    assert.equal(matchesProofImage(new TextEncoder().encode("<svg></svg>"), "image/png"), false);
+    const images = new Map<string, Uint8Array>();
+    const storage = {
+      async put(key: string, _mime: string, data: Uint8Array) { images.set(key, data); },
+      async remove(key: string) { images.delete(key); },
+    };
+    const record = { db: database, storage, orderId, userId: "customer-1", contentType: "image/png" as const, bytes };
+    assert.equal(await saveOwnedCheckoutProof({ ...record, userId: "customer-2" }), null);
+    assert.equal(images.size, 0);
+    const [first, duplicate] = await Promise.all([saveOwnedCheckoutProof(record), saveOwnedCheckoutProof(record)]);
+    assert.ok(first);
+    assert.equal(first, duplicate);
+    const proof = await getCheckoutProof(database, orderId);
+    assert.equal(images.size, 1);
+    assert.ok(images.has(String(proof?.object_key)));
+    const payment = await getCheckoutPaymentUsingDatabase(orderId, "customer-1", database);
+    assert.equal(payment?.proof_submitted_at, first);
+    assert.equal(payment?.payment_status, "pending");
+    assert.equal(await getCheckoutPaymentUsingDatabase(orderId, "customer-2", database), null);
+    await cancelCheckoutOrder(database, orderId, "admin-test", "Unpaid cancellation");
+    assert.equal((await getOwnedCheckoutProofOrder(database, orderId, "customer-1"))?.status, "cancelled");
+  } finally {
     sqlite.close();
   }
 });

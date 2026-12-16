@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { DeliveryChallanAdmin } from "@/components/orders/delivery-challan-admin";
 import { PageIntro } from "@/components/shared/page-intro";
 import { requireAdminPage } from "@/lib/auth/session";
+import { hasAdminCapability } from "@/lib/auth/admin-capabilities";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
 import { getAdminOrder, hasDeliveryChallanStorage } from "@/lib/orders/delivery-challan";
@@ -18,7 +19,8 @@ export default async function AdminOrderDetailPage({
   params: Promise<{ orderId: string }>;
 }) {
   if (!isCustomAuthConfigured() || !isDatabaseConfigured()) return null;
-  await requireAdminPage();
+  const admin = await requireAdminPage();
+  const canReview = await hasAdminCapability(admin.id, "payment:review");
 
   const { orderId } = await params;
   const db = getDatabase();
@@ -56,8 +58,15 @@ export default async function AdminOrderDetailPage({
             <p>Method: {payment.method === "cod" ? "Cash on delivery deposit" : "MMQR full payment"}</p>
             <p>Remaining item balance: {Number(payment.balance_due).toLocaleString("en-US")} MMK</p>
           </div>
-          {payment.status !== "cancelled" && <PaymentReviewForm orderId={order.id} amount={Number(payment.amount)}
-            note={String(payment.payment_note)} pending={payment.status === "pending"} emailState={String(payment.email_state)} />}
+          {canReview && payment.proof_submitted_at != null && <div className="content-card">
+            <h2>Customer’s payment screenshot</h2>
+            <p>Compare the screenshot with the actual transaction in the merchant bank or wallet before approving.</p>
+            <a className="outline-button" href={`/api/admin/orders/${encodeURIComponent(order.id)}/payment-proof`}
+              target="_blank" rel="noreferrer">View private screenshot</a>
+          </div>}
+          {canReview && payment.status !== "cancelled" && <PaymentReviewForm orderId={order.id} amount={Number(payment.amount)}
+            note={String(payment.payment_note)} pending={payment.status === "pending"} emailState={String(payment.email_state)}
+            awaitingProof={payment.delivery_city != null && payment.proof_submitted_at == null} />}
         </>}
         {challansAvailable ? <DeliveryChallanAdmin
           canShip={canShip}

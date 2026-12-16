@@ -92,20 +92,21 @@ their schemas before applying the migrations.
 ## MMQR checkout
 
 Set the production Worker's `CHECKOUT_MMQR_URL` to the actual public HTTPS
-merchant QR image (PNG, JPEG, or WebP, at most 2 MB, no redirect). Use a
-trusted host. Leave checkout unavailable until the image and migration
-`0017_manual_checkout.sql` are ready. Never use a personal or sample QR for
-production.
+merchant QR image (PNG, JPEG, or WebP, at most 2 MB, no redirect). Leave
+checkout unavailable until the approved QR, private proof storage, and D1
+migrations are ready. See [MMQR release checks](MMQR_SCREENSHOT_RELEASE.md).
+Never use a personal or sample QR for production.
 
-Customers sign in, add products to the cart, and enter name, phone and
-doorstep address. The item total comes from current D1 prices. For full
-payment, the MMQR note is the generated reference, such as `75K-198394` or
-`4.175M-198394`. Cash on delivery requires a 10,000 MMK deposit with the
-note `Deposit`. The remaining item balance and delivery fee are collected
-at the doorstep. Shipping is excluded from the QR payment amount.
+Customers sign in, enter delivery details, and follow the MMQR instructions.
+The item total comes from current D1 prices. A full payment uses a note such
+as `75K-198394`. For delivery in Yangon or Mandalay, COD requires a 10,000
+MMK deposit with a unique `10K-######` note. Older pending COD orders may still
+show `Deposit`; use their saved note. The remaining item balance and delivery
+fee are collected on arrival. New orders require a private screenshot before
+review, which the customer can upload from Checkout or My Orders.
 
-In **Admin → Orders**, open the order and check the actual bank amount and
-note. Enter the bank transaction ID, the delivery fee to collect on arrival,
+In **Admin → Payments → Ready for review**, open the order and compare the
+private proof with the actual bank amount and note. Enter the bank transaction ID, the delivery fee to collect on arrival,
 and any courier or tracking details. The transaction ID can settle only one
 order. Approval records the payment and sends a confirmation via Brevo
 with item details, the delivery fee, remaining balance, tracking if known,

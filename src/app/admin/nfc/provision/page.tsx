@@ -1,3 +1,4 @@
+import { PilotChecklist } from "./pilot-checklist";
 import { requireAdminPage } from "@/lib/auth/session";
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -55,8 +56,8 @@ export default async function NfcProvisioningPage({
     <>
       <PageIntro eyebrow="Garieva Prince operations" title="NFC provisioning workflow">
         <p>
-          Select an item and review the physical provisioning steps. This scaffold
-          does not read, write, or authenticate NFC tags.
+          Prepare a finished NTAG 424 DNA rubber badge for a one-garment pilot.
+          This page cannot read, write, or authenticate tags.
         </p>
       </PageIntro>
       <section className="page-content nfc-provisioning">
@@ -65,7 +66,7 @@ export default async function NfcProvisioningPage({
             <p className="eyebrow">Reader connection</p>
             <strong>
               {readerConnection.state === "NOT_CONNECTED"
-                ? "Not connected"
+                ? "Reader integration not installed"
                 : readerConnection.readerName}
             </strong>
           </div>
@@ -106,6 +107,8 @@ export default async function NfcProvisioningPage({
           ) : null}
         </div>
 
+        <PilotChecklist key={selectedItem?.productItemId ?? "unlinked"} garmentSerial={selectedItem?.serialNumber ?? null} />
+
         {selectedItem ? (
           <>
             <div className="content-card nfc-selected-item">
@@ -136,7 +139,7 @@ export default async function NfcProvisioningPage({
                   className="text-link"
                   href={`/piece/${encodeURIComponent(selectedItem.publicId)}`}
                 >
-                  Open public passport
+                  Open passport preview (not proof of authenticity)
                 </Link>
               </p>
             </div>

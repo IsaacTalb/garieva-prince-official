@@ -7,7 +7,7 @@ import { useRef, useState, type CSSProperties } from "react";
 import { AddToCart } from "@/components/checkout/add-to-cart";
 import { LiquidMaterial, glassDisplayClass, glassHostClass } from "@/components/ui/liquid-material";
 import { RestockNotificationForm } from "./restock-notification-form";
-import { carryChosenSize, colorKey, mediaForColor, requiresColorSpecificMedia, selectedPurchaseVariant, sizesForColor, type DetailMedia, type DetailVariant } from "./product-detail-data";
+import { carryChosenSize, colorKey, garmentView, garmentViewAssets, mediaForColor, requiresColorSpecificMedia, selectedPurchaseVariant, sizesForColor, type DetailMedia, type DetailVariant } from "./product-detail-data";
 import { measurementFields, type ProductSizeChart } from "@/schemas/product-size-chart";
 import styles from "./product-detail.module.css";
 import { ProductSheet } from "./product-sheet";
@@ -68,6 +68,9 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart,
     ? mediaForColor(gallery, activeColor, fallback, { exactOnly })
     : gallery.length ? gallery : fallback ? [fallback] : [];
   const media = visibleMedia.find((asset) => asset.id === selectedMedia) ?? visibleMedia[0];
+  const sideAssets = garmentViewAssets(visibleMedia);
+  const canChooseSide = Boolean(sideAssets.front && sideAssets.back);
+  const currentSide = media ? garmentView(media) : null;
   const activeMediaIndex = media ? visibleMedia.indexOf(media) : -1;
   const canSwipe = visibleMedia.length > 1 && media?.media_type !== "video";
   function stepMedia(step: -1 | 1) {
@@ -147,9 +150,20 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart,
             </div>
           )}
         </div>
-        {visibleMedia.length > 1 && <p className="sr-only" role="status">View {activeMediaIndex + 1} of {visibleMedia.length}</p>}
+        {visibleMedia.length > 1 && <p className="sr-only" role="status">View {activeMediaIndex + 1} of {visibleMedia.length}{currentSide ? `, ${currentSide}` : ""}</p>}
         {visibleMedia.length > 1 && (
-          <div className={styles.rail} role="group" aria-label="Choose a product view">
+          <div className={styles.galleryToolbar}>
+            {canChooseSide && (
+              <div className={styles.viewSwitch} role="group" aria-label="Garment view">
+                {(["front", "back"] as const).map((side) => (
+                  <button key={side} type="button" aria-pressed={currentSide === side}
+                    onClick={() => { const asset = sideAssets[side]; if (asset) selectMedia(asset); }}>
+                    {side === "front" ? "Front" : "Back"}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className={styles.rail} role="group" aria-label="Choose a product view">
             {visibleMedia.map((asset, index) => (
               <button key={asset.id} type="button" className={styles.pager} aria-pressed={media?.id === asset.id}
                 aria-label={`View ${index + 1} of ${visibleMedia.length}${asset.media_type === "image" ? "" : `, ${asset.media_type === "gif" ? "animation" : "video"}`}${asset.alt_text ? `: ${asset.alt_text}` : ""}`}
@@ -157,6 +171,7 @@ export function ProductDetail({ product, gallery, fallback, signedIn, sizeChart,
                 <span aria-hidden="true">{asset.media_type !== "image" && <Play size={7} fill="currentColor" />}</span>
               </button>
             ))}
+            </div>
           </div>
         )}
       </section>

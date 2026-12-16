@@ -5,8 +5,8 @@ import { notifyAdminError, reportAdminResult } from "@/components/admin/report-a
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-export function PaymentReviewForm({ orderId, amount, note, pending, emailState }: {
-  orderId: string; amount: number; note: string; pending: boolean; emailState: string;
+export function PaymentReviewForm({ orderId, amount, note, pending, emailState, awaitingProof = false }: {
+  orderId: string; amount: number; note: string; pending: boolean; emailState: string; awaitingProof?: boolean;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
@@ -40,6 +40,7 @@ export function PaymentReviewForm({ orderId, amount, note, pending, emailState }
     <h2>MMQR payment review</h2>
     <p>Expected {amount.toLocaleString("en-US")} MMK · Bank note: <strong>{note}</strong></p>
     {pending ? <>
+      {awaitingProof ? <p>Waiting for the customer’s screenshot. Verify the bank transaction after the screenshot is submitted.</p> :
       <form className="checkout-form" onSubmit={(event) => submit(event, "approve")}>
         <label>Amount received (MMK)<input name="amount" required type="number" min={1} /></label>
         <label>Bank payment note<input name="note" required maxLength={80} /></label>
@@ -48,7 +49,7 @@ export function PaymentReviewForm({ orderId, amount, note, pending, emailState }
         <label>Courier (optional)<input name="courier" maxLength={100} /></label>
         <label>Tracking number (optional)<input name="tracking" maxLength={120} /></label>
         <button type="submit" className="primary-link" disabled={busy}>Verify payment and email customer</button>
-      </form>
+      </form>}
       <details>
         <summary>Cancel unpaid order</summary>
         <form className="checkout-form" onSubmit={(event) => submit(event, "cancel")}>

@@ -36,9 +36,15 @@ export async function approveCheckoutPayment(
   order: PendingPayment,
   adminId: string,
   input: ApprovalInput,
-): Promise<"approved" | "already-reviewed" | "mismatch" | "duplicate-transaction"> {
+): Promise<"approved" | "already-reviewed" | "mismatch" | "duplicate-transaction" | "proof-required"> {
   if (order.status !== "pending" || order.payment_status !== "pending") return "already-reviewed";
   if (Number(order.amount) !== input.amount || order.payment_note !== input.note) return "mismatch";
+
+  const [record] = await db`SELECT delivery_city FROM checkout_orders WHERE order_id=${order.id}`;
+  if (record?.delivery_city != null) {
+    const [proof] = await db`SELECT 1 FROM checkout_payment_proofs WHERE order_id=${order.id}`;
+    if (!proof) return "proof-required";
+  }
 
   try {
     const [verified] = await db.batch([

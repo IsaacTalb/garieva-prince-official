@@ -1,6 +1,7 @@
 name: Apply production D1 migrations
 
 on:
+  # Pushes rehearse SQL and only read the production migration ledger.
   push:
     branches:
       - main
@@ -77,8 +78,12 @@ jobs:
         if: steps.ledger.outputs.pending != 'true'
         run: echo "All checked-in migrations are already recorded in production D1."
 
+      - name: Report pending migrations without applying on push
+        if: steps.ledger.outputs.pending == 'true' && github.event_name == 'push'
+        run: echo "::warning::Pending D1 migrations require manually dispatching this workflow after backup and review."
+
       - name: Apply pending migrations to production DB
-        if: steps.ledger.outputs.pending == 'true'
+        if: steps.ledger.outputs.pending == 'true' && github.event_name == 'workflow_dispatch' && inputs.confirm_reviewed_migrations
         run: npx --no-install wrangler d1 migrations apply DB --env production --remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

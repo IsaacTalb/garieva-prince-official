@@ -44,11 +44,11 @@ export default async function AccountWardrobePage() {
   );
 }
 
-function PurchaseClaimPrompt({ ready, orderHref }: { ready: boolean; orderHref: string }) {
-  if (!ready) {
+function PurchaseClaimPrompt({ eligible, codeReady, orderHref }: { eligible: boolean; codeReady: boolean; orderHref: string }) {
+  if (!eligible || !codeReady) {
     return (
       <div className={styles.claimNotice}>
-        <p>NFC claim isn’t available for this purchase yet.</p>
+        <p>{eligible ? "No valid Owner Code is available. Contact Garieva Prince with your order number to request a replacement." : "NFC claim isn’t available for this purchase yet."}</p>
         <Link href={orderHref}>View order</Link>
       </div>
     );
@@ -111,7 +111,7 @@ async function WardrobeItems({ userId }: { userId: string }) {
           {variant && <p>{variant}</p>}
           <p className={styles.status}>Purchased{item.quantity > 1 ? ` × ${item.quantity}` : ""}</p>
           {date && <p>{date}</p>}
-          <PurchaseClaimPrompt ready={Boolean(item.publicId)} orderHref={order} />
+          <PurchaseClaimPrompt eligible={Boolean(item.publicId)} codeReady={item.hasActiveClaimCode} orderHref={order} />
         </div>,
       };
     }),

@@ -1,0 +1,149 @@
+.shell {
+  --staff-bg: #f8f8f9;
+  --staff-line: #dedee4;
+  --staff-text: #1c1c21;
+  --staff-muted: #5c5c66;
+}
+
+.shell :global(.admin-sidebar).collapsed {
+  flex-basis: 78px;
+  width: 78px;
+}
+
+.shell :global(.admin-sidebar).collapsed :global(.admin-brand-copy),
+.shell :global(.admin-sidebar).collapsed :global(.admin-sidebar-search),
+.shell :global(.admin-sidebar).collapsed :global(.admin-nav-label),
+.shell :global(.admin-sidebar).collapsed :global(.admin-nav-group) a > span,
+.shell :global(.admin-sidebar).collapsed :global(.admin-sidebar-footer) {
+  display: none;
+}
+
+.shell :global(.admin-sidebar).collapsed nav a {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sidebarToggle {
+  min-height: 44px;
+  align-self: center;
+  margin-block: 8px 0;
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  padding-inline: 12px;
+  background: #fff;
+  color: var(--staff-text);
+  cursor: pointer;
+}
+
+.installButton {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--staff-text);
+  cursor: pointer;
+}
+
+.installButton:hover { background: var(--staff-bg); }
+.installButton:focus-visible, .dock a:focus-visible, .sidebarToggle:focus-visible {
+  outline: 2px solid var(--staff-text);
+  outline-offset: 2px;
+}
+
+.installDialog {
+  position: fixed;
+  inset: 0;
+  width: min(420px, calc(100% - 32px));
+  max-block-size: calc(100dvh - 32px);
+  margin: auto;
+  overflow: auto;
+  border: 1px solid var(--staff-line);
+  border-radius: 24px;
+  padding: 0;
+  background: #fff;
+  color: var(--staff-text);
+  box-shadow: 0 18px 60px #1c1c2140;
+}
+
+.installDialog::backdrop { background: #13131967; }
+.installContent { display: grid; gap: 16px; padding: 20px; }
+.installContent h2, .installContent p, .installContent dl, .installContent dd { margin: 0; }
+.installHeading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.installHeading h2 { font-size: clamp(20px, 6vw, 28px); letter-spacing: -.04em; }
+.installContent dl { display: grid; gap: 12px; }
+.installContent dl > div { border-radius: 14px; padding: 12px; background: var(--staff-bg); }
+.installContent dt { margin-bottom: 4px; font-weight: 700; }
+.installContent p, .installContent dd { color: var(--staff-muted); line-height: 1.45; }
+
+.dock { display: none; }
+
+@media (max-width: 1023px) {
+  .shell :global(.admin-topbar) {
+    padding-top: max(7px, env(safe-area-inset-top));
+    padding-inline-start: max(12px, env(safe-area-inset-left));
+    padding-inline-end: max(12px, env(safe-area-inset-right));
+    gap: 8px;
+    background: #fff;
+    backdrop-filter: none;
+  }
+
+  .shell :global(.admin-topbar-actions) { gap: 6px; }
+  .shell :global(.admin-topbar-actions) > a { min-width: 44px; min-height: 44px; }
+  .shell :global(.admin-mobile-panel) {
+    max-height: calc(100dvh - 80px - env(safe-area-inset-top));
+    overscroll-behavior: contain;
+  }
+  .shell :global(.admin-mobile-panel) input { font-size: 16px; }
+  .shell [data-staff-dock="true"] { padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
+
+  .dock {
+    position: fixed;
+    z-index: 26;
+    inset: auto max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    gap: 4px;
+    max-width: 470px;
+    margin-inline: auto;
+    padding: 5px;
+    border: 1px solid #d8d8df;
+    border-radius: 23px;
+    background: #ffffffdc;
+    -webkit-backdrop-filter: blur(15px) saturate(130%);
+    backdrop-filter: blur(15px) saturate(130%);
+    box-shadow: 0 6px 24px #21212e20;
+  }
+
+  .dock a {
+    display: grid;
+    min-width: 0;
+    min-height: 49px;
+    place-content: center;
+    justify-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 17px;
+    color: var(--staff-muted);
+    font-size: 11px;
+    line-height: 1.15;
+    text-align: center;
+    font-weight: 650;
+  }
+
+  .dock a[aria-current="page"] { background: #1c1c21; color: #fff; }
+}
+
+@media (max-width: 380px) {
+  .shell :global(.admin-breadcrumbs) a:not(:only-child),
+  .shell :global(.admin-breadcrumbs) span[aria-hidden] { display: none; }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active), (prefers-contrast: more) {
+  .dock { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

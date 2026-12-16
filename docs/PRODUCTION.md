@@ -113,8 +113,9 @@ visitors, paused playback, and browsers that cannot play the selected file.
 
 PR CI replays the migration directory on fresh local D1. Every push to `main`
 runs **Apply production D1 migrations**: it compares checked-in migration
-filenames with the production `d1_migrations` ledger, applies only missing
-migrations, and skips the apply command when none are pending. It stops if the
+filenames with the production `d1_migrations` ledger and reports pending files
+without applying them. After a reviewed backup, manually dispatch the workflow
+with confirmation to apply only missing migrations. It stops if the
 ledger contains names absent from the checkout or if the ledger query fails.
 Feature-branch pushes do not modify production D1. This workflow does not
 deploy the Worker; the separate Worker deployment remains manual and checks
@@ -148,7 +149,7 @@ for the required payment and delivery checks.
 
 1. **Read-only preflight.** Run the ledger SELECT above and record the exact pending files, confirm the currently active Worker version and binding targets, and verify configuration names in the dashboard. Obtain an authorized account session before running remote Wrangler checks.
 2. **Approve configuration and recovery.** Confirm the launch scope and change window. Approve any required Worker secret, binding, bucket, Brevo sender/DNS, or custom-domain changes. Confirm tested backups, the rollback version, and how to reconcile intervening orders or ownership writes.
-3. **Migrations on `main`.** Review migration SQL and data effects before merge. A push to `main` runs the production migration workflow; it applies only files absent from the ledger and skips cleanly when all are recorded. Keep the GitHub production environment's approval rules aligned with the desired change control. Verify the ledger and expected schema before separately deploying the Worker.
+3. **Migrations on `main`.** Review migration SQL and data effects before merge. A push to `main` runs the production migration workflow; it reports unapplied files without applying them. Apply pending migrations with the confirmed manual workflow after reviewing the backup. Keep the GitHub production environment's approval rules aligned with the desired change control. Verify the ledger and expected schema before separately deploying the Worker.
 4. **Approve the Worker release separately.** From the approved `main` revision, run the protected **Deploy Cloudflare Worker** workflow with its production confirmation, or use `npm run deploy` from a clean, authenticated checkout. Use one release path. These operations publish the production Worker.
 5. **Approve live smoke effects separately.** Authorize the controlled Brevo OTP send, test accounts, private R2 upload, and any test order, stock change, or other production write before executing them. Verify the checklist below and stop the rollout if a launch gate fails.
 

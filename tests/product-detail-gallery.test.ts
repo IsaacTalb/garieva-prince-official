@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { publishedProductKey, registeredProductAsset, resolveMediaRange } from "../src/lib/r2/public-product-assets";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
-import { relatedProductPhotos, requiresColorSpecificMedia, carryChosenSize, selectedPurchaseVariant, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
+import { garmentView, garmentViewAssets, relatedProductPhotos, requiresColorSpecificMedia, carryChosenSize, selectedPurchaseVariant, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
 const base = "https://media.example.test/assets";
 const asset = (id: string, input: Partial<ProductImage> = {}): ProductImage => ({
@@ -178,4 +178,21 @@ test("only distinct named colors require tagged media; standard sizes do not hid
   assert.equal(requiresColorSpecificMedia([standard, black, blue]), true);
   assert.deepEqual(mediaForColor(rows, "Black", null, { exactOnly: true }), []);
   assert.equal(selectedPurchaseVariant(sizesForColor([black, blue], "Blue"), blue.id)?.price, 120000);
+});
+
+test("front and back controls choose explicitly labeled stills from the current color only", () => {
+  const rows = publicProductGallery([
+    asset("red-front", { color_variant: "Red", alt_text: "Front: red jacket" }),
+    asset("red-back", { color_variant: "Red", alt_text: "BACK view — red jacket" }),
+    asset("blue-front", { color_variant: "Blue", alt_text: "Front: blue jacket" }),
+    asset("blue-detail", { color_variant: "Blue", alt_text: "Backdrop behind blue jacket" }),
+    asset("blue-video", { color_variant: "Blue", alt_text: "Back: blue jacket", media_type: "video", url: `${base}/product/p1/blue-video.mp4` }),
+  ], base);
+  const red = garmentViewAssets(mediaForColor(rows, "Red", null, { exactOnly: true }));
+  assert.equal(red.front?.id, "red-front");
+  assert.equal(red.back?.id, "red-back");
+  const blue = garmentViewAssets(mediaForColor(rows, "Blue", null, { exactOnly: true }));
+  assert.equal(blue.front?.id, "blue-front");
+  assert.equal(blue.back, undefined);
+  assert.equal(garmentView({ media_type: "image", alt_text: "Backpack detail" }), null);
 });

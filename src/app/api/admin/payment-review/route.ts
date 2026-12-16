@@ -1,6 +1,7 @@
 import { adminError, adminMutation, adminSuccess } from "@/lib/admin/api-response";
 import { z } from "zod";
-import { AccessError, requireAdmin } from "@/lib/auth/session";
+import { AccessError } from "@/lib/auth/session";
+import { requireAdminCapability } from "@/lib/auth/admin-capabilities";
 import { getDatabase } from "@/lib/db/d1/client";
 import { getPaymentReview, notifyVerifiedOrder } from "@/lib/checkout/review";
 import { approveCheckoutPayment, cancelCheckoutOrder } from "@/lib/checkout/review-actions";
@@ -22,7 +23,7 @@ const input = z.discriminatedUnion("action", [
 
 export async function POST(request: Request) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdminCapability("payment:review");
     const parsed = input.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return adminError("Review the submitted payment fields.", 400);
     const data = parsed.data;
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
     if (approval === "mismatch") {
       return adminError("The received amount and bank note must match this order.", 409);
     }
+    if (approval === "proof-required") return adminError("The buyer hasn’t uploaded payment proof yet.", 409);
     if (approval === "duplicate-transaction") {
       return adminError("That bank transaction has already been matched to an order.", 409);
     }

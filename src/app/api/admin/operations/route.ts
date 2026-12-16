@@ -1,6 +1,7 @@
 import { adminError, adminMutation } from "@/lib/admin/api-response";
 import { z } from "zod";
 import { allocateCatalogHandleSql, catalogHandleBase } from "@/lib/admin/catalog-handle";
+import { requireAdminCapability } from "@/lib/auth/admin-capabilities";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
 
@@ -18,12 +19,12 @@ const operation = z.discriminatedUnion("action", [
 
 export async function POST(request: Request) {
   try {
-    const admin = await requireAdmin();
     const parsed = operation.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return adminError("Check the submitted details.", 400);
 
-    const db = getDatabase();
     const input = parsed.data;
+    const admin = input.action === "create_category" ? await requireAdmin() : await requireAdminCapability("stock:write");
+    const db = getDatabase();
     if (input.action === "create_category") {
       const categoryId = crypto.randomUUID();
       const [created] = await db.batch([
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
       const table = input.action === "product_stock" ? "products" : "product_variants";
       const editable = table === "products" ? "catalog_removed_at IS NULL" :
         "EXISTS (SELECT 1 FROM products WHERE id=product_variants.product_id AND catalog_removed_at IS NULL)";
-      const [updated] = await db.batch([
+      const [, updated] = await db.batch([
         {
           query: `
             INSERT INTO audit_logs (id, actor_user_id, entity_type, entity_id, action, before_json, after_json)
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
         },
         { query: `UPDATE ${table} SET stock = ? WHERE id = ? AND ${editable}`, params: [input.stock, input.id] },
       ]);
-      if (!updated) return adminError("That stock record was not found.", 404);
+      if (updated !== 1) return adminError("That stock record was not found.", 404);
     }
 
     return adminMutation({

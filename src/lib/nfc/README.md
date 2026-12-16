@@ -51,3 +51,19 @@ The eventual flow must verify the expected chip, read its UID, associate the
 selected garment, apply the approved profile through managed keys, then verify
 the result and record pre-install and post-install QA. Keep key material out
 of the website, D1, source, logs, and plaintext configuration.
+
+## Operator pilot for molded rubber badges
+
+Open `/admin/nfc/provision` to check loose and sewn samples and download a local
+operator checklist. The checks are not persisted and do not change item or
+ownership state. Do not depend on a phone scan to confirm the chip model, its
+write permissions or its authenticity. Confirm the SKU and writable state
+with the supplier. Never cut open the rubber to expose an antenna.
+
+Once the approved reader and managed-key integration are available, configure
+one disposable sample and confirm that a real tap on iPhone and Android opens
+the correct passport and passes server-side authenticity verification. Also
+confirm a repeated proof is rejected and ordinary link visits remain
+unverified. Verify the separate purchase-to-owner-code flow with test data
+before attempting any production batch. Do not save keys, claim codes, or
+signed tap payloads in pilot notes.

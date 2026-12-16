@@ -12,9 +12,12 @@ export async function getPaymentReview(orderId: string) {
     SELECT o.id, o.order_number, o.customer_email, o.customer_name, o.courier,
            o.tracking_number, o.status, p.status AS payment_status, p.method, p.amount,
            checkout.delivery_address, checkout.delivery_fee, checkout.balance_due,
-           checkout.payment_note, checkout.email_state, checkout.verified_transaction
+           checkout.payment_note, checkout.email_state, checkout.verified_transaction,
+           checkout.delivery_city, proof.submitted_at AS proof_submitted_at
     FROM orders o JOIN checkout_orders checkout ON checkout.order_id=o.id
-    JOIN payments p ON p.order_id=o.id WHERE o.id=${orderId}
+    JOIN payments p ON p.order_id=o.id
+    LEFT JOIN checkout_payment_proofs proof ON proof.order_id=o.id
+    WHERE o.id=${orderId}
   `;
   return order ?? null;
 }
