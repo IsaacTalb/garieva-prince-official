@@ -147,3 +147,49 @@
     background: #f7f7f8;
   }
 }
+
+/* Shop-only treatment; the wardrobe retains its independently composed canvas. */
+.showcase .canvas, .catalog .canvas {
+  background: radial-gradient(ellipse at 50% 54%, #f3f6fa 0%, #fff 74%);
+}
+.showcase .visual, .catalog .visual {
+  border-radius: clamp(18px, 3vw, 42px);
+  background: radial-gradient(ellipse at 51% 59%, #d9e0ecb8, #f1f4f962 47%, transparent 72%);
+}
+.showcase .image, .catalog .image { filter: drop-shadow(0 12px 11px #232c3920); }
+.showcase .caption, .catalog .caption { font-weight: 720; letter-spacing: -.023em; }
+.showcase .header { border-color: #2730441a; }
+.catalog .catalogSearch {
+  position: sticky;
+  z-index: 3;
+  top: var(--site-header-height);
+  padding: 4px;
+  background: rgb(246 248 251 / 93%);
+  border: 1px solid #39445b32;
+}
+.catalog .catalogSearch input { caret-color: #17191e; min-width: 0; }
+.catalog .catalogSearch button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background: #191c21;
+  color: #fff;
+  box-shadow: none;
+}
+.catalog .catalogSearch button:hover { background: #343c49; }
+.catalog .catalogSearch button:focus-visible { outline-offset: 2px; }
+@supports (backdrop-filter: blur(1px)) {
+  .catalog .catalogSearch {
+    background: rgb(245 247 251 / 83%);
+    backdrop-filter: blur(14px) saturate(125%);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .catalog .catalogSearch { background: #fff; backdrop-filter: none; border-color: #64656b; }
+  .showcase .canvas, .catalog .canvas { background: #fff; }
+  .showcase .visual, .catalog .visual { background: #f3f5f8; }
+  .showcase .image, .catalog .image { filter: none; }
+}
+@media (forced-colors: active) {
+  .catalog .catalogSearch button { background: Canvas; color: CanvasText; }
+}

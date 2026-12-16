@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     return adminMutation({
       admin_user_id: admin.id, action: "created", entity_type: "ownership_claim", entity_id: claim.id,
       summary: "Issued an ownership claim code.",
-    }, "Ownership claim created.");
+    }, "Owner Code emailed.");
   } catch (error) {
     if (error instanceof AccessError) {
       return adminError("Administrator access is required.", error.status);

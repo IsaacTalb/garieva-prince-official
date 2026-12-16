@@ -1,4 +1,3 @@
-import { PageIntro } from "@/components/shared/page-intro";
 import { isPasswordStorageReady } from "@/lib/auth/password-accounts";
 import { getAdminDashboardMetrics, getOperationalMetrics } from "@/lib/admin/dashboard";
 import { requireAdminPageCapability } from "@/lib/auth/admin-capabilities";
@@ -6,11 +5,13 @@ import { redirect } from "next/navigation";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
 import Link from "next/link";
+import styles from "@/components/admin/admin-workspace.module.css";
 import {
   ArrowUpRight,
   Boxes,
   CheckCircle2,
   CircleAlert,
+  CreditCard,
   Layers,
   Package,
   ShoppingBag,
@@ -103,9 +104,18 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
 
   return (
     <>
-      <PageIntro eyebrow="Garieva Prince · Operations" title="Good day, team">
-        <p>Your store at a glance. Review what needs attention, then jump straight into the work.</p>
-      </PageIntro>
+      <section className={styles.overviewHero} aria-labelledby="workbench-title">
+        <div className={styles.introCopy}>
+          <p className={styles.eyebrow}>GARIEVA PRINCE / OPERATIONS</p>
+          <h1 id="workbench-title">Control room<span>.</span></h1>
+          <p>Track sales, manage inventory, and keep orders moving.</p>
+        </div>
+        <Link className={styles.heroAction} href="/admin/payments">
+          <CreditCard size={20} aria-hidden="true" />
+          <span><strong>Payment review</strong><small>Check bank payments and order proof</small></span>
+          <ArrowUpRight size={16} aria-hidden="true" />
+        </Link>
+      </section>
       <section className="page-content admin-dashboard">
         <section aria-labelledby="verified-operations">
           <div className="admin-section-heading">
@@ -127,8 +137,8 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
             <button type="submit" className="outline-button">Apply date range</button>
           </form>
           <div className="admin-operations-grid">
-            <article className="admin-operation-metric">
-              <span className="admin-dashboard-icon"><Package size={18} /></span>
+            <article className={`admin-operation-metric ${styles.receipts}`}>
+              <span className="admin-dashboard-icon"><CreditCard size={18} aria-hidden="true" /></span>
               <div><p>Verified receipts</p><strong>{operations.verifiedReceipts === null ? "Unavailable" : formatCount(operations.verifiedReceipts)}</strong><small>MMK</small></div>
             </article>
             <article className="admin-operation-metric">
@@ -204,7 +214,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
         <div className="admin-dashboard-grid">
           {cards.map((card) => (
             <Link
-              className="admin-dashboard-card"
+              className={`admin-dashboard-card ${styles.overviewTile}`}
               data-unavailable={!card.available || undefined}
               href={card.href}
               key={card.title}

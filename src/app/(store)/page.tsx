@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
+import styles from "./home-page.module.css";
 import { BrandSignoff } from "@/components/storefront/brand-signoff";
 import { CoverCountdown } from "@/components/storefront/cover-countdown";
 import { CoverMedia } from "@/components/storefront/cover-media";
@@ -19,11 +21,21 @@ function HomepageCover({ settings, readAt }: Awaited<ReturnType<typeof getHomepa
     return <CoverCountdown launchAt={settings.launchAt} initialTime={readAt} heading={settings.heading}
       mediaUrl={settings.mediaUrl} mediaType={settings.mediaType} />;
   }
+  if (settings.mode === "live") {
+    return (
+      <section className={styles.editorialHero} aria-labelledby="home-title">
+        <div className={styles.editorialCopy}>
+          <h1 id="home-title">Garieva<br />Prince</h1>
+          <Link className={styles.editorialAction} href="/collections">View collection <ArrowUpRight size={17} aria-hidden="true" /></Link>
+        </div>
+      </section>
+    );
+  }
   return (
-    <section className="collection-hero" aria-label="Garieva Prince latest collection">
+    <section className={`collection-hero ${styles.mediaHero}`} aria-label="Garieva Prince latest collection">
       <h1 className="sr-only">Garieva Prince</h1>
       {settings.mode === "media" && <CoverMedia key={settings.mediaUrl} mediaUrl={settings.mediaUrl} posterUrl={settings.posterUrl} mediaType={settings.mediaType} />}
-      <Link href="/collections" className="hero-collection-link">{settings.mode === "live" ? "Live Now" : "View collection"}</Link>
+      <Link href="/collections" className="hero-collection-link">View collection <ArrowUpRight size={17} aria-hidden="true" /></Link>
     </section>
   );
 }

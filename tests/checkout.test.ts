@@ -18,6 +18,7 @@ import { notifyVerifiedOrderUsingDatabase } from "../src/lib/checkout/notificati
 import { getCheckoutProof, getOwnedCheckoutProofOrder, saveOwnedCheckoutProof } from "../src/lib/checkout/payment-proof";
 import { matchesProofImage } from "../src/lib/checkout/proof-image";
 import { fetchMerchantQr } from "../src/lib/checkout/qr-image";
+import { getOrderCodeRecovery } from "../src/lib/nfc/order-code-recovery";
 import { issueOwnershipClaimCode } from "../src/lib/nfc/claim-code-issuer";
 import {
   claimOwnershipAtomically,
@@ -556,6 +557,32 @@ test("proof storage binds to the buyer’s pending order and keeps a single dura
     assert.equal(await getCheckoutPaymentUsingDatabase(orderId, "customer-2", database), null);
     await cancelCheckoutOrder(database, orderId, "admin-test", "Unpaid cancellation");
     assert.equal((await getOwnedCheckoutProofOrder(database, orderId, "customer-1"))?.status, "cancelled");
+  } finally {
+    sqlite.close();
+  }
+});
+
+
+test("order recovery lists only eligible unclaimed paid allocations without exposing code records", async () => {
+  const { database, execute, sqlite } = await createDatabase();
+  try {
+    const order = await placeCheckoutUsingDatabase(
+      checkoutInput(crypto.randomUUID(), "product-nfc", "cod"),
+      { id: "customer-1", email: "one@example.test" }, database, deliveryConfig,
+    );
+    const id = String(order?.id);
+    assert.deepEqual(await getOrderCodeRecovery(database, id), []);
+    execute("UPDATE orders SET status='paid',payment_status='approved' WHERE id=?", [id]);
+    execute("UPDATE payments SET status='approved' WHERE order_id=?", [id]);
+    execute("UPDATE product_items SET status='sold' WHERE id='item-nfc-1'");
+    const eligible = { id: "item-nfc-1", serial: "SERIAL-1", productName: "NFC Garment" };
+    assert.deepEqual(await getOrderCodeRecovery(database, id), [{ ...eligible, state: "not_issued" }]);
+    execute("INSERT INTO ownership_claim_codes (id,product_item_id,code_hash,status,expires_at) VALUES ('claim','item-nfc-1','never-return-this','active',datetime('now','-1 day'))");
+    assert.deepEqual(await getOrderCodeRecovery(database, id), [{ ...eligible, state: "expired" }]);
+    execute("UPDATE ownership_claim_codes SET expires_at=datetime('now','+1 day') WHERE id='claim'");
+    assert.deepEqual(await getOrderCodeRecovery(database, id), [{ ...eligible, state: "active" }]);
+    execute("INSERT INTO ownerships (id,product_item_id,user_id,acquisition_type) VALUES ('owned','item-nfc-1','customer-1','original_purchase')");
+    assert.deepEqual(await getOrderCodeRecovery(database, id), []);
   } finally {
     sqlite.close();
   }

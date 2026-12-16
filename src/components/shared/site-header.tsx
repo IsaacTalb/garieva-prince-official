@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Menu, ShoppingBag, X } from "lucide-react";
+import { ArrowUpRight, Menu, ShoppingBag, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import styles from "./site-header.module.css";
 import { usePathname } from "next/navigation";
@@ -29,11 +29,10 @@ export function SiteHeader() {
   useEffect(() => { menu.current?.close(); }, [pathname]);
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return null;
 
-  const overHero = pathname === "/";
   return (
-    <header className={`site-header ${overHero ? "header-over-hero" : ""} ${styles.header}`}>
-      <nav className={`header-glass storefront-nav ${glassHostClass} ${styles.nav}`} data-gp-glass={overHero ? "dark" : "light"} aria-label="Main navigation">
-        <LiquidMaterial tone={overHero ? "dark" : "light"} radius={24} show={!menuOpen} />
+    <header className={`site-header ${styles.header}`}>
+      <nav className={`header-glass storefront-nav ${glassHostClass} ${styles.nav}`} data-gp-glass="light" aria-label="Main navigation">
+        <LiquidMaterial radius={32} show={!menuOpen} />
         <button ref={menuTrigger} className={styles.menuTrigger} type="button" aria-label="Open menu" aria-haspopup="dialog" aria-controls={menuId} aria-expanded={menuOpen} onClick={() => { menu.current?.showModal(); setMenuOpen(true); }}><Menu size={21} aria-hidden="true" /></button>
         <div className={`storefront-nav-links ${styles.desktop}`}>
           {links.map(({ href, label }) => (
@@ -63,7 +62,7 @@ export function SiteHeader() {
           <nav aria-label="Mobile navigation" className={styles.menuLinks}>
             {[...links, { href: "/account/profile", label: "PROFILE" }].map(({href,label}) => <Link key={href} href={href}
               aria-current={pathname === href || pathname.startsWith(href + "/") ? "page" : undefined}
-              onClick={() => menu.current?.close()}>{label}</Link>)}
+              onClick={() => menu.current?.close()}><span>{label}</span><ArrowUpRight size={16} aria-hidden="true" /></Link>)}
           </nav>
         </div>
       </dialog>

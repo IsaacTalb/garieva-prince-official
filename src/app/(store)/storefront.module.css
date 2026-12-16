@@ -120,3 +120,7 @@
     outline-color: Highlight;
   }
 }
+
+/* Keep the shop canvas white. Cool reflections belong to controls and media. */
+.storefront { background: #fff; }
+.storefront :global(.brand-signoff) { color: #525967; }

@@ -7,7 +7,7 @@ import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PASSWORD_SETUP_REQUIRED } fro
 type Mode = "sign_in" | "sign_up" | "reset" | "email_code" | "email_signup";
 
 export function SignInForm({ destination, passwordReady }: {
-  destination: "/admin" | "/account";
+  destination: "/admin" | "/account" | "/checkout";
   passwordReady: boolean | null;
 }) {
   const router = useRouter();

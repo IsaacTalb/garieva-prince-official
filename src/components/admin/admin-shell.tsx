@@ -18,6 +18,7 @@ import {
   Layers,
   LayoutDashboard,
   Menu,
+  PanelTop,
   Nfc,
   Package,
   Search,
@@ -107,7 +108,7 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
     .filter((group) => group.items.length > 0);
   const currentItem = items.find((item) =>
     item.href === "/admin"
-      ? pathname === item.href
+      ? pathname === item.href || pathname === "/admin/overview"
       : pathname === item.href || pathname.startsWith(`${item.href}/`),
   );
   const dockItems = (allowedHrefs ? limitedAccessDock : fullAccessDock)
@@ -163,7 +164,7 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
   );
 
   return (
-    <div className={`admin-shell ${styles.shell}`}>
+    <div className={`admin-shell ${styles.shell}`} data-admin-menu-open={mobileOpen}>
       <aside className={`admin-sidebar${isCollapsed ? ` ${styles.collapsed}` : ""} ${glassHostClass}`} data-gp-glass="panel" aria-label="Admin workspace">
         <LiquidMaterial radius={0} viewport="desktop" />
         <Link className="admin-sidebar-brand" href="/admin">
@@ -192,8 +193,8 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
           <span className="admin-sidebar-footer-mark">GP</span>
         </div>
       </aside>
-      <div className="admin-main" data-staff-dock={dockItems.length > 0}>
-        <header className="admin-topbar">
+      <div className={`admin-main ${styles.main}`} data-staff-dock={dockItems.length > 0}>
+        <header className={`admin-topbar ${styles.topbar}`}>
           <details ref={mobileMenu} className="admin-mobile-nav" onToggle={(event) => setMobileOpen(event.currentTarget.open)}>
             <summary aria-label="Open administration menu"><Menu size={19} /></summary>
             <div className={`admin-mobile-panel ${glassHostClass}`} data-gp-glass="panel">
@@ -213,7 +214,7 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
             </div>
           </details>
           <div className="admin-breadcrumbs">
-            <Link href="/admin">Workspace</Link>
+            <Link href="/admin" className={styles.workspaceLabel}><PanelTop size={15} aria-hidden="true" /> Workspace</Link>
             {currentItem && currentItem.href !== "/admin" && (
               <>
                 <span aria-hidden="true">/</span>

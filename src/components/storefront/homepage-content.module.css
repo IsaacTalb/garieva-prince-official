@@ -139,3 +139,26 @@
 @media (forced-colors: active) {
   .copy, .announcement, .controls { border: 1px solid; }
 }
+
+.announcements { background: #fff; }
+.hero:global(.collection-hero) {
+  max-width: 1480px;
+  margin-inline: auto;
+  border-radius: 0 0 clamp(18px, 4vw, 56px) clamp(18px, 4vw, 56px);
+}
+.copy {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: clamp(18px, 3vw, 38px);
+  box-shadow: 0 12px 30px -14px #15192065;
+}
+.copy h2 { letter-spacing: -.061em; }
+.cta { border-radius: 999px; text-decoration: none; }
+.cta:hover { text-decoration: underline; text-underline-offset: .2em; }
+.controls { border-radius: 1.5rem; box-shadow: 0 8px 24px -10px #080b145e; }
+.controls button, .smallMotion { border-radius: 999px; }
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  .copy { backdrop-filter: blur(14px) saturate(115%); }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .copy, .controls { box-shadow: none; }
+}

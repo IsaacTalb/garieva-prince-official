@@ -41,3 +41,20 @@
    managed key custody, signed tap validation and physical QA are in place.
    Do not label a static URL test as verified. Separately test an order that
    takes longer than the 24-hour Owner Code window and admin reissue in staging.
+
+## UI review after the follow-up pass
+
+- **Storefront:** check Home with the default cover, a published cover, and an
+  active countdown. Check Shop All search, the floating catalog on narrow
+  screens, and the color-specific gallery and size panel. Confirm the nav can
+  open/close without blocking search, bag, or account links.
+- **Checkout:** review the bag and order total, read the new three-step progress
+  bar, sign in and return to checkout, test both payment method cards, then
+  verify the QR still sits on plain white. Check the copy-note control and
+  screenshot status while stepping away to a wallet app.
+- **Staff:** review the overview, product and inventory editors, orders and
+  payment queue, and the compact mobile tabs. Run this once as an owner and once
+  per restricted role. For an eligible, unclaimed allocated piece, open **Owner
+  Code recovery** on its order. A valid code blocks replacement; an expired
+  code can be emailed after the operator confirms. Test with a controlled
+  inbox only. Sending a code does not verify the tag or claim the garment.

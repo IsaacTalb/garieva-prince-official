@@ -7,7 +7,8 @@ export const metadata = { title: "Sign in" };
 export default async function SignInPage({
   searchParams,
 }: { searchParams: Promise<{ next?: string | string[] }> }) {
-  const destination = (await searchParams).next === "admin" ? "/admin" : "/account";
+  const { next } = await searchParams;
+  const destination = next === "admin" ? "/admin" : next === "checkout" ? "/checkout" : "/account";
   const passwordReady = await isPasswordStorageReady().catch(() => null);
   return (
     <section className="page-content gp-auth-page" aria-label="Garieva Prince account access">

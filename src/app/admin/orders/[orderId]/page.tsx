@@ -1,3 +1,5 @@
+import { OrderOwnerCode } from "@/components/admin/order-owner-code";
+import { getOrderCodeRecovery } from "@/lib/nfc/order-code-recovery";
 import { PaymentReviewForm } from "@/components/admin/payment-review-form";
 import { getPaymentReview } from "@/lib/checkout/review";
 import Link from "next/link";
@@ -28,6 +30,7 @@ export default async function AdminOrderDetailPage({
   const order = await getAdminOrder(db, orderId, challansAvailable);
   if (!order) notFound();
   const payment = await getPaymentReview(orderId);
+  const recovery = canReview && order.paymentStatus === "approved" ? await getOrderCodeRecovery(db, orderId) : [];
 
   const canShip =
     order.paymentStatus === "approved" &&
@@ -68,6 +71,7 @@ export default async function AdminOrderDetailPage({
             note={String(payment.payment_note)} pending={payment.status === "pending"} emailState={String(payment.email_state)}
             awaitingProof={payment.delivery_city != null && payment.proof_submitted_at == null} />}
         </>}
+        {recovery.length > 0 && <OrderOwnerCode orderId={order.id} items={recovery} />}
         {challansAvailable ? <DeliveryChallanAdmin
           canShip={canShip}
           courier={order.courier}
