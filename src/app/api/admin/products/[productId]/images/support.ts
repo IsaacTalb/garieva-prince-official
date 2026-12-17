@@ -14,6 +14,11 @@ export function mediaResponse(success: boolean, message: string, data: unknown =
 export function mediaFailure(error: unknown) {
   if (error instanceof AccessError) return mediaResponse(false, "Administrator access is required.", null, error.status);
   if (error instanceof MediaError) return mediaResponse(false, error.message, null, error.status);
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (/UNIQUE constraint failed: index ['"]idx_product_garment_side['"]/i.test(cause.message)) {
+      return mediaResponse(false, "This color already has that view. Change the existing photo to Detail first.", null, 409);
+    }
+  }
   console.error("Product gallery operation failed.");
   return mediaResponse(false, "Could not complete the gallery operation.", null, 500);
 }

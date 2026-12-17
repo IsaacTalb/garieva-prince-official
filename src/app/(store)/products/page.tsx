@@ -29,7 +29,7 @@ async function CatalogProducts({ search, page }: { search: string; page: number 
 
   return (
     <>
-      <FloatingProductGrid products={results.slice(0, CATALOG_PAGE_SIZE)} label="Products" />
+      <FloatingProductGrid products={results.slice(0, CATALOG_PAGE_SIZE)} label="Products" eagerFirst />
       {(page > 1 || hasNext) && (
         <nav className={styles.catalogPages} aria-label="Catalog pages">
           {page > 1 && <Link href={catalogPageHref(search, page - 1)} rel="prev"><ArrowLeft size={16} aria-hidden="true" /> Previous</Link>}
@@ -49,7 +49,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     <section className={styles.catalog} aria-label="Product catalog">
       <h1 className={styles.visuallyHidden}>Product catalog</h1>
       <Form action="/products" className={`search-form catalog-search ${styles.catalogSearch}`} role="search" aria-label="Product search">
-        <input key={search} type="search" name="search" aria-label="Search products" defaultValue={search}
+        <input id="catalog-search" key={search} type="search" enterKeyHint="search" name="search" aria-label="Search products" defaultValue={search}
           placeholder="Search products…" maxLength={120} />
         <button type="submit" className="icon-button" aria-label="Submit product search"><Search size={18} aria-hidden="true" /></button>
       </Form>

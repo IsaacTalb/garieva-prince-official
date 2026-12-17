@@ -1,11 +1,10 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import styles from "./home-page.module.css";
 import { BrandSignoff } from "@/components/storefront/brand-signoff";
 import { CoverCountdown } from "@/components/storefront/cover-countdown";
 import { CoverMedia } from "@/components/storefront/cover-media";
-import { HomeFloatingShowcase, HomeFloatingShowcaseLoading } from "@/components/storefront/home-floating-showcase";
+import { HomeFloatingShowcase } from "@/components/storefront/home-floating-showcase";
 import { getHomepageCover } from "@/lib/db/d1/homepage-cover";
 import { listActiveHomepageContent } from "@/lib/db/d1/homepage_content";
 import {
@@ -21,16 +20,7 @@ function HomepageCover({ settings, readAt }: Awaited<ReturnType<typeof getHomepa
     return <CoverCountdown launchAt={settings.launchAt} initialTime={readAt} heading={settings.heading}
       mediaUrl={settings.mediaUrl} mediaType={settings.mediaType} />;
   }
-  if (settings.mode === "live") {
-    return (
-      <section className={styles.editorialHero} aria-labelledby="home-title">
-        <div className={styles.editorialCopy}>
-          <h1 id="home-title">Garieva<br />Prince</h1>
-          <Link className={styles.editorialAction} href="/collections">View collection <ArrowUpRight size={17} aria-hidden="true" /></Link>
-        </div>
-      </section>
-    );
-  }
+  if (settings.mode === "live") return <h1 className="sr-only">Garieva Prince</h1>;
   return (
     <section className={`collection-hero ${styles.mediaHero}`} aria-label="Garieva Prince latest collection">
       <h1 className="sr-only">Garieva Prince</h1>
@@ -75,7 +65,7 @@ export default async function HomePage() {
         : <HomepageCover {...effectiveCover} />}
       <HomepagePromotions blocks={forSection("promo_banner")} />
       <div className="home-showcase">
-        <Suspense fallback={<HomeFloatingShowcaseLoading />}><HomeFloatingShowcase /></Suspense>
+        <HomeFloatingShowcase showCollection={effectiveCover.settings.mode === "live" && !heroes.length} />
         <BrandSignoff />
       </div>
     </>

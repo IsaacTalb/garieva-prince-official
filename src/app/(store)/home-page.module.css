@@ -1,37 +1,4 @@
-.editorialHero {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  align-items: center;
-  min-height: min(740px, 76svh);
-  max-width: 1480px;
-  margin: 0 auto;
-  padding: clamp(28px, 6vw, 94px) clamp(18px, 6vw, 96px);
-  overflow: clip;
-  border-radius: clamp(20px, 4vw, 60px);
-  color: #15171b;
-  background: radial-gradient(ellipse at 90% 60%, #e4eaf4, transparent 59%), linear-gradient(135deg, #fff 28%, #f2f4f8);
-}
-.editorialHero::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 4% -8% -10% 28%;
-  transform: rotate(-22deg);
-  border-radius: 52% 45% 49% 55%;
-  border: 1px solid #fff;
-  background: linear-gradient(147deg, #ffffffdc, #e9edf540 42%, #b6c3d357 80%, #ffffff83);
-  box-shadow: inset 0 12px 40px #fff, inset 0 -24px 45px #a9b8cd42, 0 20px 90px #8198b633;
-}
-.editorialCopy { width: fit-content; max-width: 100%; }
-.editorialCopy h1 {
-  margin: 0;
-  font-size: clamp(3.6rem, 13vw, 13rem);
-  font-weight: 790;
-  line-height: .83;
-  letter-spacing: -.088em;
-}
-.editorialAction, .mediaHero :global(.hero-collection-link) {
+.mediaHero :global(.hero-collection-link) {
   display: inline-flex;
   align-items: center;
   gap: 12px;
@@ -44,22 +11,5 @@
   text-decoration: none;
   font-weight: 680;
 }
-.editorialAction { margin-top: clamp(21px, 3vw, 46px); }
-.editorialAction:focus-visible { outline: 2px solid #2943a7; outline-offset: 4px; }
+.mediaHero :global(.hero-collection-link):focus-visible { outline: 2px solid #2943a7; outline-offset: 4px; }
 .mediaHero:global(.collection-hero) { height: min(900px, 91svh); }
-@media (max-height: 460px) {
-  .editorialHero { min-height: 22rem; }
-  .editorialCopy h1 { font-size: clamp(3.2rem, 22svh, 8rem); }
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .editorialHero { background: #f0f2f5; }
-  .editorialHero::before { display: none; }
-}
-@media (forced-colors: active) {
-  .editorialHero { background: Canvas; color: CanvasText; }
-  .editorialAction { border-color: ButtonText; }
-}
-
-:global(body):has(.editorialHero) :global(main#main) { padding-top: 0; }
-.editorialHero { margin-block-start: var(--site-header-height); }
-:global(aside[aria-label="Store announcements"]) + .editorialHero { margin-block-start: 0; }

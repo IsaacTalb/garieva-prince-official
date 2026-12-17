@@ -1029,6 +1029,14 @@ textarea[aria-invalid="true"] {
 .ds-button--secondary { background: white; color: var(--foreground); border-color: var(--border-control); }
 .ds-button--danger { background: var(--status-danger); border-color: var(--status-danger); }
 .ds-button:active:not(:disabled) { transform: scale(.98); }
+.ds-button[aria-busy="true"] { cursor: progress; }
+.ds-button[aria-busy="true"]::before {
+  content: "";
+  width: .85em;
+  aspect-ratio: 1;
+  border: 2px dotted currentColor;
+  border-radius: 50%;
+}
 .ds-icon-button { width: 44px; padding: 0; flex-shrink: 0; }
 .ds-field { width: 100%; min-width: 0; min-height: 44px; padding: .65rem .75rem; border: 1px solid var(--border-control); border-radius: var(--radius-sm); background: white; color: var(--foreground); font: inherit; }
 .ds-field[aria-invalid=true] { border-color: var(--status-danger); }
@@ -1036,9 +1044,20 @@ textarea[aria-invalid="true"] {
 .ds-choice { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: .25rem; }
 .ds-choice input { width: 20px; height: 20px; accent-color: var(--accent); }
 .ds-glass { background: white; border: 1px solid var(--border-control); border-radius: var(--radius-lg); padding: var(--space-4); box-shadow: var(--glass-shadow); }
-@supports (backdrop-filter: blur(1px)) {
-  .ds-glass:not(.ds-glass--opaque) { background: var(--glass-regular); backdrop-filter: blur(var(--glass-blur)); }
-  .ds-glass--clear { background: var(--glass-clear); }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .ds-glass:not(.ds-glass--opaque) {
+    background: var(--glass-regular);
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur));
+  }
+  .ds-glass.ds-glass--clear { background: var(--glass-clear); }
+}
+/* A sheet or toolbar owns the optics. Its children are stable reading surfaces. */
+:is([data-gp-glass], .ds-glass, [data-material=opaque]) .ds-glass {
+  background: white;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 .ds-badge { display: inline-block; padding: .25rem .5rem; border: 1px solid currentColor; border-radius: var(--radius-xs); background: white; font-size: var(--type-caption); }
 .ds-badge--success { color: var(--status-success); } .ds-badge--warning { color: var(--status-warning); } .ds-badge--danger { color: var(--status-danger); }
@@ -1048,8 +1067,9 @@ textarea[aria-invalid="true"] {
 .ds-table { width: 100%; border-collapse: collapse; } .ds-table :is(th,td) { padding: var(--space-3); text-align: start; border-bottom: 1px solid var(--line); }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .ds-button { transition: none; } .ds-button:active:not(:disabled) { transform: none; } }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .ds-glass { background: white !important; backdrop-filter: none !important; } }
-[data-material=opaque] .ds-glass { background: white; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .ds-glass.ds-glass { background: Canvas; color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+}
 
 .ds-dialog { background: var(--surface-content); border: 1px solid var(--border-control); border-radius: var(--radius-lg); padding: var(--space-6); width: min(36rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; margin: auto; }
 .ds-sheet { margin: auto auto 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: max(var(--space-6), env(safe-area-inset-bottom)); }

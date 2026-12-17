@@ -12,7 +12,7 @@ export async function GET(request: Request) {
     const range = parseReportRange(query.get("from"), query.get("to"));
     if (!range) return adminError("Choose a valid date range no longer than one year.", 400);
     const report = query.get("report");
-    if (report !== "receipts" && report !== "tracking") return adminError("Choose a report.", 400);
+    if (report !== "receipts" && report !== "tracking" && report !== "cod_cash") return adminError("Choose a report.", 400);
     const { headers, rows } = await getOperationsReport(getDatabase(), report, range);
     return new Response(encodeCsv(headers, rows), { headers: {
       "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "private, no-store",

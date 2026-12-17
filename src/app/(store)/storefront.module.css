@@ -61,12 +61,6 @@
 }
 .storefront :global(.commerce-empty) { min-height: clamp(300px, 48vh, 550px); margin-block: 24px; }
 .storefront :global(.checkout-summary) { padding: clamp(14px, 3vw, 28px); }
-.storefront :global(.catalog-search) {
-  background: var(--store-frost);
-  border-color: var(--store-edge);
-  box-shadow: var(--store-elevation);
-  backdrop-filter: none;
-}
 .storefront :global(.outline-button) {
   color: #25201c;
   border-color: #868079;
@@ -102,15 +96,6 @@
   .storefront :global(:is(.product-visual, .content-card, .empty-state, .empty-product-card, .commerce-empty, .checkout-summary)) { border-color: CanvasText; }
 }
 
-.storefront :global(.catalog-search .icon-button) {
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 50%;
-  border: 1px solid var(--store-edge);
-  background: var(--store-frost);
-  color: #25201c;
-  backdrop-filter: none;
-}
 .storefront :global(:is(.catalog-search .icon-button, .outline-button, .primary-link, .hero-collection-link):focus-visible) {
   outline: 2px solid #254888;
   outline-offset: 3px;
@@ -122,5 +107,6 @@
 }
 
 /* Keep the shop canvas white. Cool reflections belong to controls and media. */
+:global(html):has(.storefront), :global(body):has(.storefront),
 .storefront { background: #fff; }
 .storefront :global(.brand-signoff) { color: #525967; }

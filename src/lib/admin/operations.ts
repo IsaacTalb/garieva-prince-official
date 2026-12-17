@@ -25,7 +25,11 @@ const recordSelect: Record<AdminSection, string> = {
   categories: `SELECT id, name, slug, CASE is_active WHEN 1 THEN 'Active' ELSE 'Hidden' END AS visibility, is_active FROM categories`,
   collections: `SELECT id, name, slug, status, description FROM collections WHERE deleted_at IS NULL`,
   drops: `SELECT id, name, status, opens_at, slug, description FROM drops WHERE deleted_at IS NULL`,
-  products: `SELECT id, name, slug, price, stock, CASE is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility, description, is_active
+  products: `SELECT id, name, slug, price,
+      COALESCE((SELECT sum(CASE WHEN v.is_active=1 THEN v.stock ELSE 0 END)
+        FROM product_variants v WHERE v.product_id=products.id), stock) AS stock,
+      CASE is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility, description, is_active,
+      EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=products.id) AS has_variants
       FROM products WHERE catalog_removed_at IS NULL`,
   inventory: `SELECT variant.id, product.name, product.slug, trim(COALESCE(variant.color_name, '') || ' ' || COALESCE(variant.size, '')) AS variant,
              variant.stock, CASE variant.is_active WHEN 1 THEN 'Visible' ELSE 'Hidden' END AS visibility,

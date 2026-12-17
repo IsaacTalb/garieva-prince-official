@@ -1,0 +1,55 @@
+.form, .editor { width: 100%; min-width: 0; max-width: 54rem; color: #171719; }
+.form fieldset, .form .basics, .form .group, .editor .sizes { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.form fieldset { padding: 0; margin: 0; border: none; gap: 20px; }
+.form .basics, .form .group, .editor .sizes { background: #fff; border: 1px solid #e7e7eb; border-radius: 23px; padding: clamp(14px, 3vw, 24px); }
+.form h2, .editor h2, .form h3, .editor h3 { margin: 0; font-weight: 620; letter-spacing: -.035em; line-height: 1.15; overflow-wrap: anywhere; }
+.form h2, .editor h2 { font-size: 21px; }
+.form h3, .editor h3 { font-size: 17px; }
+.form p, .editor .caption { margin: 4px 0 0; line-height: 1.4; color: #57575f; font-size: 13px; }
+.form p[role="alert"] { color: #9d2020; }
+.form label { display: grid; min-width: 0; gap: 6px; font-size: 13px; font-weight: 540; }
+.form :is(input, select, textarea) { min-width: 0; width: 100%; min-height: 44px; box-sizing: border-box; border: 1px solid #dedee3; background: #fafafb; padding: 9px 11px; border-radius: 13px; color: #141415; font-size: 16px; font-weight: 450; }
+.form input[type="color"] { min-width: 50px; padding: 3px; cursor: pointer; }
+.form input[type="checkbox"] { min-height: 18px; width: 18px; height: 18px; accent-color: #121212; }
+.form input[type="file"] { font-size: 13px; }
+.form label.check { display: flex; align-items: center; gap: 12px; min-height: 36px; }
+.form .color { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 10px; }
+.header, .choices, .footer, .stockSummary, .sizeActions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.header, .stockSummary { justify-content: space-between; }
+.footer { justify-content: flex-end; gap: 16px; }
+.form .choices button, .form .line button, .form .header button, .form button.another, .editor .add > summary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 40px;
+  min-height: 42px; border: 1px solid #dfdfe4; border-radius: 16px; background: #f7f7f9; color: #141415;
+  font-size: 14px; font-weight: 550; cursor: pointer; padding: 8px 12px;
+}
+.form .choices button[aria-pressed=true] { background: #141415; border-color: #141415; color: white; }
+.form button:disabled { opacity: .45; cursor: not-allowed; }
+.form .line button, .form .header button { border: 0; background: none; padding: 0; min-width: 30px; }
+.form .line { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,.75fr) minmax(0,1.45fr) 32px; align-items: center; gap: 6px; font-weight: 550; color: #505058; font-size: 12px; }
+.form .line + .line { margin-top: -8px; }
+.form .line input { padding-inline: 7px; }
+.form .line input[type="number"] { appearance: textfield; }
+.form .line input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.form button.another { justify-self: start; padding-inline: 16px; }
+.form :is(button, input, textarea, select):focus-visible, .editor summary:focus-visible { outline: 2px solid #121214; outline-offset: 3px; }
+.editor .add > summary { list-style: none; }
+.editor .add > summary::-webkit-details-marker { display: none; }
+.editor .add[open] > summary { margin-bottom: 15px; }
+.editor .disclosure { border-top: 1px solid #e6e6ea; padding: 12px 0; min-width: 0; }
+.editor summary { font-size: 15px; font-weight: 550; cursor: pointer; }
+.editor .groupTitle { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.editor .groupTitle i { width: 18px; height: 18px; border: 1px solid #17171926; border-radius: 50%; flex-shrink: 0; }
+.stockSummary { padding-block: 12px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.stockSummary strong { min-width: 42px; font-size: 16px; overflow-wrap: anywhere; }
+.stockSummary span { color: #515159; }
+.editor .stockSummary + .sizeActions { padding: 5px 0 12px; }
+.editor .stockSummary + .sizeActions > :global(.admin-catalog-editor[open]) { width: 100%; }
+.editor .sizes section { min-width: 0; }
+@media (min-width: 680px) {
+  .form .basics { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .basics h2, .description { grid-column: 1 / -1; }
+}
+@media (max-width: 540px) {
+  .footer > button, .form button.another { width: 100%; }
+  .editor .sizes:has(.add[open]) { padding-inline: 0; border: none; }
+}

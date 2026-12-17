@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { publishedProductKey, registeredProductAsset, resolveMediaRange } from "../src/lib/r2/public-product-assets";
 import type { ProductImage } from "../src/lib/db/d1/product_images";
-import { garmentView, garmentViewAssets, relatedProductPhotos, requiresColorSpecificMedia, carryChosenSize, selectedPurchaseVariant, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
+import { garmentView, garmentViewAssets, matchingGarmentView, relatedProductPhotos, requiresColorSpecificMedia, carryChosenSize, selectedPurchaseVariant, colorwayOffer, colorwayContrast, combinedProductGallery, mediaForColor, sizeForColor, sizesForColor, publicProductAssetUrl, publicProductGallery } from "../src/components/storefront/product-detail-data";
 
 const base = "https://media.example.test/assets";
 const asset = (id: string, input: Partial<ProductImage> = {}): ProductImage => ({
@@ -195,4 +195,49 @@ test("front and back controls choose explicitly labeled stills from the current 
   assert.equal(blue.front?.id, "blue-front");
   assert.equal(blue.back, undefined);
   assert.equal(garmentView({ media_type: "image", alt_text: "Backpack detail" }), null);
+});
+
+test("structured views beat labels and preserve the selected side only where a matching public photo exists", () => {
+  const rows = publicProductGallery([
+    asset("black-detail", { color_variant: "Black", is_primary: true, garment_view: "detail", alt_text: "Front: zipper detail" }),
+    asset("black-front", { color_variant: "Black", garment_view: "front", alt_text: "A leather jacket with silver hardware" }),
+    asset("black-back", { color_variant: "Black", garment_view: "back" }),
+    asset("red-front", { color_variant: "Red", alt_text: "Front — red jacket" }),
+    asset("red-back", { color_variant: "Red", alt_text: "Back — red jacket" }),
+    asset("blue-front", { color_variant: "Blue", garment_view: "front", alt_text: "Blue jacket with welt pockets" }),
+    asset("blue-back", { color_variant: "Blue", garment_view: "back", url: "/api/admin/products/p1/images/blue-back/file" }),
+    asset("grey-film", { color_variant: "Grey", media_type: "video", url: `${base}/product/p1/grey.mp4`, is_primary: true }),
+    asset("grey-photo", { color_variant: "Grey", garment_view: "detail" }),
+  ], base);
+  const color = (name: string) => mediaForColor(rows, name, null, { exactOnly: true });
+  assert.equal(matchingGarmentView(color("black"), null)?.id, "black-front");
+  assert.equal(matchingGarmentView(color("black"), "back")?.id, "black-back");
+  assert.equal(matchingGarmentView(color("red"), "back")?.id, "red-back");
+  assert.equal(matchingGarmentView(color("blue"), "back")?.id, "blue-front");
+  assert.equal(garmentViewAssets(color("blue")).back, undefined);
+  assert.equal(matchingGarmentView(color("grey"), "back")?.id, "grey-photo");
+  assert.equal(matchingGarmentView(color("grey").slice(0, 1), "back")?.id, "grey-film");
+  assert.equal(matchingGarmentView(color("green"), "back"), undefined);
+  assert.equal(color("black")[0].alt_text, "Front: zipper detail");
+  assert.equal(garmentView(color("black")[0]), null);
+  assert.equal(garmentViewAssets(color("black")).front?.alt_text, "A leather jacket with silver hardware");
+});
+
+test("batch sizes sort naturally within a color and prices follow purchasable variants", () => {
+  const black = { colorName: "Black", colorHex: "#141414", stock: 7, price: 150000 };
+  const variants = [
+    { ...black, id: "1", size: "XL", price: 200000 },
+    { ...black, id: "2", size: "XXL" },
+    { ...black, id: "3", size: "S", stock: 0, price: 75000 },
+    { ...black, id: "4", size: "M" },
+    { ...black, id: "5", size: "L" },
+    { ...black, id: "6", size: "XS", colorName: "Blue", price: 110000 },
+  ];
+  const sizes = sizesForColor(variants, " Black ");
+  assert.deepEqual(sizes.map(({ size }) => size), ["S", "M", "L", "XL", "XXL"]);
+  assert.equal(variants[0].size, "XL");
+  assert.deepEqual(colorwayOffer(sizes, 90000), { price: 150000, from: true });
+  assert.deepEqual(colorwayOffer(sizes, 90000, selectedPurchaseVariant(sizes, "1")), { price: 200000, from: false });
+  assert.deepEqual(colorwayOffer(sizesForColor(variants, "blue"), 90000), { price: 110000, from: false });
+  assert.deepEqual(colorwayOffer([], 90000), { price: 90000, from: false });
 });

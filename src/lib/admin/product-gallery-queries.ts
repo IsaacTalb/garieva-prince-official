@@ -1,4 +1,5 @@
 import "server-only";
+import { garmentView } from "@/lib/garment-view";
 import { productImageInputSchema, type ProductImageInput } from "@/schemas/product-images";
 
 type ProductGalleryDatabase = (strings: TemplateStringsArray, ...values: unknown[]) =>
@@ -46,9 +47,9 @@ export async function setPrimaryProductImageWith(db: ProductGalleryDatabase, pro
 export async function registerPublishedProductImageWith(db: ProductGalleryDatabase, input: ProductImageInput): Promise<Record<string, unknown> | null> {
   const value = productImageInputSchema.parse(input);
   const [row] = await db`
-    INSERT INTO product_images (id, product_id, media_type, url, thumbnail_url, alt_text, color_variant, sort_order)
+    INSERT INTO product_images (id, product_id, media_type, url, thumbnail_url, alt_text, color_variant, garment_view, sort_order)
     SELECT ${crypto.randomUUID()}, ${value.product_id}, ${value.media_type}, ${value.url},
-      ${value.thumbnail_url ?? null}, ${value.alt_text ?? null}, ${value.color_variant ?? null},
+      ${value.thumbnail_url ?? null}, ${value.alt_text ?? null}, ${value.color_variant ?? null}, ${value.garment_view ?? garmentView(value)},
       (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM product_images WHERE product_id = ${value.product_id})
     WHERE EXISTS (SELECT 1 FROM products WHERE id = ${value.product_id})
       AND (SELECT COUNT(*) FROM product_images WHERE product_id = ${value.product_id}) < 100

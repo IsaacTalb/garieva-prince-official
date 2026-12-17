@@ -44,6 +44,7 @@ export async function claimOwnershipAtomically(
         AND nt.provisioning_status IN ('provisioned', 'qa_passed')
         AND o.status IN ('paid', 'processing', 'shipped', 'delivered')
         AND o.payment_status = 'approved'
+              AND NOT EXISTS (SELECT 1 FROM checkout_unsettled_cod pending WHERE pending.order_id=o.id)
         AND NOT EXISTS (
           SELECT 1 FROM ownerships existing
           WHERE existing.product_item_id = pi.id
@@ -82,6 +83,7 @@ export async function claimOwnershipAtomically(
           AND nt.provisioning_status IN ('provisioned', 'qa_passed')
           AND o.status IN ('paid', 'processing', 'shipped', 'delivered')
           AND o.payment_status = 'approved'
+              AND NOT EXISTS (SELECT 1 FROM checkout_unsettled_cod pending WHERE pending.order_id=o.id)
           AND NOT EXISTS (
             SELECT 1 FROM ownerships existing
             WHERE existing.product_item_id = pi.id

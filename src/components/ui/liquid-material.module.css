@@ -11,6 +11,10 @@
 .host.host[data-gp-glass="panel"] :is(button, a):focus-visible,
 .host.host[data-gp-glass="light"] :is(button, a):focus-visible { outline: 2px solid #24417c; outline-offset: 2px; }
 .host.host[data-gp-glass="dark"] :is(button, a):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.host.host[data-gp-glass="light"] :is(a, button):active,
+.host.host[data-gp-glass="panel"] :is(a, button):active:not(:disabled) {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
 .layer {
   position: absolute;
   inset: 0;
@@ -26,6 +30,14 @@
   background:
     radial-gradient(ellipse at 9% 0%, #fff 0%, transparent 57%),
     linear-gradient(125deg, #e9e5e0, #f1eeeb 48%, #e5e7e9);
+}
+/* A single optical layer. The solid host remains until the lens mounts, or
+   whenever the user requests reduced transparency. No document capture. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .host.host[data-gp-glass]:has(> .layer[data-tone="ice"]) { background: rgb(248 250 254 / 38%); }
+  .layer[data-tone="ice"] .lensBackdrop {
+    background: linear-gradient(145deg, #ffffffa8, #e4ebf93b 47%, #f5f8ff96);
+  }
 }
 .layer[data-tone="dark"] .lensBackdrop {
   background: linear-gradient(117deg, #343137, #211e22 50%, #37343a);

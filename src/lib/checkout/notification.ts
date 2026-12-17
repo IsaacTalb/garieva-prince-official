@@ -7,6 +7,7 @@ type ReviewOrder = Record<string, unknown> & {
   delivery_address: string;
   delivery_fee: number;
   balance_due: number;
+  waiting_for_cod_balance: number;
 };
 
 type NotificationInput = {
@@ -55,10 +56,14 @@ export async function notifyVerifiedOrderUsingDatabase(
     const [order] = await db`
       SELECT o.id, o.order_number, o.customer_email, o.customer_name, o.courier,
              o.tracking_number, o.status, p.status AS payment_status, p.method, p.amount,
-             checkout.delivery_address, checkout.delivery_fee, checkout.balance_due,
-             checkout.payment_note, checkout.email_state, checkout.verified_transaction
+             checkout.delivery_address,
+             MAX(0,checkout.delivery_fee-COALESCE(cash.shipping_amount,0)) AS delivery_fee,
+             MAX(0,checkout.balance_due-COALESCE(cash.merchandise_amount,0)) AS balance_due,
+             checkout.payment_note, checkout.email_state, checkout.verified_transaction,
+             EXISTS (SELECT 1 FROM checkout_unsettled_cod pending WHERE pending.order_id=o.id) AS waiting_for_cod_balance
       FROM orders o JOIN checkout_orders checkout ON checkout.order_id=o.id
-      JOIN payments p ON p.order_id=o.id WHERE o.id=${orderId}
+      JOIN payments p ON p.order_id=o.id
+      LEFT JOIN checkout_cod_settlements cash ON cash.order_id=o.id WHERE o.id=${orderId}
     ` as ReviewOrder[];
     if (!order) throw new Error("Checkout order missing");
 
@@ -72,7 +77,7 @@ export async function notifyVerifiedOrderUsingDatabase(
     const lines = [];
     for (const item of items) {
       const label = [item.name, item.size, item.serial_number].filter(Boolean).join(" · ");
-      if (!item.product_item_id) {
+      if (!item.product_item_id || Number(order.waiting_for_cod_balance) === 1) {
         lines.push(label);
         continue;
       }
@@ -82,9 +87,11 @@ export async function notifyVerifiedOrderUsingDatabase(
     }
 
     const mmk = (amount: unknown) => `${Number(amount).toLocaleString("en-US")} MMK`;
+    const awaitingBalance = Number(order.waiting_for_cod_balance) === 1;
     const text = [
-      `Payment verified for Garieva Prince order ${order.order_number}.`,
+      `${awaitingBalance ? "COD deposit verified" : "Payment verified"} for Garieva Prince order ${order.order_number}.`,
       ...lines,
+      ...(awaitingBalance ? ["For eligible garments, GP can send your Owner Code after confirming full merchandise payment."] : []),
       `Delivery fee payable on arrival: ${mmk(order.delivery_fee)}.`,
       `Remaining merchandise balance payable on arrival: ${mmk(order.balance_due)}.`,
       `Courier: ${order.courier || "To be confirmed"}.`,
@@ -95,7 +102,7 @@ export async function notifyVerifiedOrderUsingDatabase(
     try {
       await sendEmail({
         to: [{ email: order.customer_email, name: order.customer_name }],
-        subject: `Payment verified · ${order.order_number}`,
+        subject: `${awaitingBalance ? "COD deposit verified" : "Payment verified"} · ${order.order_number}`,
         textContent: text,
         htmlContent: `<p>${html}</p>`,
       });

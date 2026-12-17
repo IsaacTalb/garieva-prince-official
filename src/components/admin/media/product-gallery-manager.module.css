@@ -1,15 +1,17 @@
-.manager { display: grid; gap: 1rem; min-width: 0; }
+.manager { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; min-width: 0; font-size: 14px; }
+.manager > label { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-weight: 550; }
+.manager > label select { flex: 1; background: white; border-radius: 14px; min-width: 0; max-width: 100%; min-height: 44px; padding-inline: 10px; border: 1px solid #dfdfe3; font-size: 16px; }
 .manager h2, .manager h3, .manager p { margin: 0; }
 .heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
 .heading p { margin-block-start: .3rem; }
-.manager button { display: inline-flex; justify-content: center; align-items: center; gap: .35rem; font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .45rem; padding: .42rem .7rem; cursor: pointer; min-height: 2rem; }
+.manager button { display: inline-flex; justify-content: center; align-items: center; gap: .35rem; font: inherit; color: inherit; background: transparent; border: 1px solid #dedee3; border-radius: 14px; padding: .42rem .7rem; cursor: pointer; min-height: 42px; }
 .manager button:disabled { opacity: .5; cursor: not-allowed; }
 .manager :is(button, input, select):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .drop { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; border: 1px dashed currentColor; border-radius: .7rem; padding: 1rem; }
 .drop[data-over="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
 .drop div { flex: 1 1 12rem; min-width: 0; }
 .list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; list-style: none; margin: 0; padding: 0; }
-.card { display: grid; gap: .45rem; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: .65rem; padding: .65rem; min-width: 0; }
+.card { display: grid; gap: .45rem; background: #fff; border: 1px solid #e7e7eb; border-radius: 20px; padding: .85rem; min-width: 0; }
 .card p { overflow-wrap: anywhere; }
 .preview { aspect-ratio: 4/3; display: grid; place-items: center; overflow: hidden; border-radius: .4rem; background: color-mix(in srgb, currentColor 10%, transparent); }
 .preview :is(img, video) { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
@@ -24,6 +26,34 @@
 .dialog :is(input, select) { width: 100%; min-height: 2.5rem; border: 1px solid currentColor; border-radius: .35rem; padding: .35rem .5rem; background: Canvas; color: CanvasText; }
 .dialog footer { display: flex; justify-content: flex-end; gap: .45rem; flex-wrap: wrap; }
 
-.publication { display: grid; justify-items: start; gap: .55rem; padding: .85rem; border: 1px solid color-mix(in srgb, currentColor 26%, transparent); border-radius: .65rem; }
+.publication { display: grid; justify-items: start; gap: .55rem; color: #525258; }
 .manager .publishExisting { background: #161616; color: #fff; min-height: 44px; }
 .manager .publishExisting:focus-visible { outline-color: #343434; }
+
+.viewPicker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-self: start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 16px;
+  background: #eef0f3;
+}
+.manager .viewPicker button {
+  min-height: 44px;
+  padding: .3rem;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  color: #32363d;
+  font-size: .85rem;
+  font-weight: 600;
+}
+.manager .viewPicker button[aria-pressed="true"] {
+  background: white;
+  color: #101214;
+  box-shadow: 0 1px 5px #1a223822;
+  border-color: #20253522;
+}
+@media (forced-colors: active) {
+  .manager .viewPicker button[aria-pressed="true"] { border: 2px solid Highlight; }
+}

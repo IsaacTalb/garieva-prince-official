@@ -111,7 +111,10 @@ async function WardrobeItems({ userId }: { userId: string }) {
           {variant && <p>{variant}</p>}
           <p className={styles.status}>Purchased{item.quantity > 1 ? ` × ${item.quantity}` : ""}</p>
           {date && <p>{date}</p>}
-          <PurchaseClaimPrompt eligible={Boolean(item.publicId)} codeReady={item.hasActiveClaimCode} orderHref={order} />
+          {item.awaitingCodBalance ? <div className={styles.claimNotice}>
+            <p>Your deposit is confirmed. Digital ownership unlocks after Garieva Prince records the full merchandise payment.</p>
+            <Link href={order}>View order</Link>
+          </div> : <PurchaseClaimPrompt eligible={Boolean(item.publicId)} codeReady={item.hasActiveClaimCode} orderHref={order} />}
         </div>,
       };
     }),

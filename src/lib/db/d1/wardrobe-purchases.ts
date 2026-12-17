@@ -10,6 +10,7 @@ export type WardrobePurchase = {
   productVisible: boolean;
   publicId: string | null;
   hasActiveClaimCode: boolean;
+  awaitingCodBalance: boolean;
   color: string | null;
   size: string | null;
   purchasedAt: string;
@@ -24,6 +25,7 @@ export async function getWardrobePurchases(db: WardrobeReader, userId: string): 
            oi.quantity - CASE WHEN EXISTS (
              SELECT 1 FROM ownerships WHERE product_item_id = pi.id
            ) THEN 1 ELSE 0 END AS unclaimed_quantity,
+           EXISTS (SELECT 1 FROM checkout_unsettled_cod pending WHERE pending.order_id=o.id) AS outstanding_cod,
            CASE WHEN pi.status = 'sold' AND nt.chip_uid IS NOT NULL
              AND nt.provisioning_status IN ('provisioned','qa_passed')
              AND NOT EXISTS (SELECT 1 FROM ownerships WHERE product_item_id = pi.id)
@@ -46,6 +48,7 @@ export async function getWardrobePurchases(db: WardrobeReader, userId: string): 
   return rows.filter((row) => Number(row.unclaimed_quantity) > 0).map((row) => ({
     id: String(row.id), orderId: String(row.order_id), productId: String(row.product_id),
     productName: String(row.product_name), productSlug: String(row.product_slug), productVisible: Number(row.is_active) === 1,
+    awaitingCodBalance: Number(row.outstanding_cod) === 1,
     hasActiveClaimCode: row.claim_id != null && Number(row.active_claim_code) === 1,
     publicId: row.claim_id == null ? null : String(row.claim_id), color: row.color_name == null ? null : String(row.color_name),
     size: row.size == null ? null : String(row.size), purchasedAt: String(row.purchased_at), quantity: Number(row.unclaimed_quantity),

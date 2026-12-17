@@ -1,25 +1,26 @@
 import { isProductAssetKey, isProductImageKey, productImagePath, publishedProductKey } from "@/lib/r2/public-product-assets";
+import { garmentView, type GarmentView } from "@/lib/garment-view";
 import type { ProductImage } from "@/lib/db/d1/product_images";
 
 export type DetailMedia = Pick<
   ProductImage,
-  "id" | "url" | "thumbnail_url" | "alt_text" | "media_type" | "color_variant"
+  "id" | "url" | "thumbnail_url" | "alt_text" | "media_type" | "color_variant" | "garment_view"
 >;
 
-export type GarmentView = "front" | "back";
+export { garmentView, type GarmentView };
 
-/** Only published stills explicitly labeled by the merchant represent garment sides. */
-export function garmentView(asset: Pick<DetailMedia, "media_type" | "alt_text">): GarmentView | null {
-  if (asset.media_type !== "image") return null;
-  const side = /^(front|back)(?:\s+view)?(?:\s*[:–—-]|\s*$)/i.exec(asset.alt_text?.trim() ?? "")?.[1];
-  return side ? side.toLowerCase() as GarmentView : null;
+/** A structured side always beats a legacy label on an older attachment. */
+export function garmentViewAssets(media: DetailMedia[]) {
+  const get = (side: GarmentView) =>
+    media.find((asset) => asset.media_type === "image" && asset.garment_view === side)
+    ?? media.find((asset) => garmentView(asset) === side);
+  return { front: get("front"), back: get("back") };
 }
 
-export function garmentViewAssets(media: DetailMedia[]) {
-  return {
-    front: media.find((asset) => garmentView(asset) === "front"),
-    back: media.find((asset) => garmentView(asset) === "back"),
-  };
+/** Only pass already-public assets filtered to the destination colorway. */
+export function matchingGarmentView(media: DetailMedia[], preferred: GarmentView | null) {
+  const sides = garmentViewAssets(media);
+  return (preferred && sides[preferred]) || sides.front || media.find((asset) => asset.media_type === "image") || media[0];
 }
 
 export function colorKey(value: string | null): string {
@@ -77,6 +78,7 @@ export function publicProductGallery(rows: ProductImage[], publicBase: string | 
         url,
         thumbnail_url: storefrontProductImage(row.thumbnail_url, publicBase, row.product_id),
         alt_text: row.alt_text,
+        garment_view: row.garment_view,
         media_type: row.media_type,
         color_variant: row.color_variant,
       }];
@@ -100,7 +102,7 @@ export function combinedProductGallery(
     if (!url || included.has(url)) continue;
     included.add(url);
     gallery.push({
-      id: `legacy:${object_key}`, url, thumbnail_url: null, alt_text, color_variant: null,
+      id: `legacy:${object_key}`, url, thumbnail_url: null, alt_text, color_variant: null, garment_view: null,
       media_type: /\.(mp4|webm)$/i.test(url) ? "video" : /\.gif$/i.test(url) ? "gif" : "image",
     });
   }
@@ -111,8 +113,32 @@ export type DetailVariant = {
   id: string; size: string | null; colorName: string | null; colorHex: string | null; stock: number; price: number;
 };
 
+// A batch can have one created_at value and random IDs. Never expose UUID
+// ordering as a garment size run; keep custom labels intact.
+const garmentSizes = ["xxxs", "xxs", "xs", "s", "m", "l", "xl", "xxl", "xxxl", "4xl", "5xl", "6xl"];
+const aliases = new Map([["2xs", "xxs"], ["3xs", "xxxs"], ["2xl", "xxl"], ["3xl", "xxxl"]]);
+const numericSize = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+function sizeRank(value: string) {
+  const rank = garmentSizes.indexOf(aliases.get(value) ?? value);
+  return rank < 0 ? garmentSizes.length : rank;
+}
+
 export function sizesForColor<T extends DetailVariant>(variants: T[], color: string) {
-  return variants.filter((variant) => colorKey(variant.colorName) === colorKey(color));
+  return variants.filter((variant) => colorKey(variant.colorName) === colorKey(color))
+    .sort((a, b) => {
+      const first = colorKey(a.size);
+      const second = colorKey(b.size);
+      return sizeRank(first) - sizeRank(second) || numericSize.compare(first, second);
+    });
+}
+
+/** Match the catalog: never advertise an unavailable size as the starting price. */
+export function colorwayOffer(sizes: DetailVariant[], base: number, selected?: DetailVariant) {
+  if (selected) return { price: selected.price, from: false };
+  const available = sizes.filter((variant) => variant.stock > 0);
+  const prices = (available.length ? available : sizes).map((variant) => variant.price);
+  return { price: prices.length ? Math.min(...prices) : base, from: new Set(prices).size > 1 };
 }
 
 export function sizeForColor<T extends DetailVariant>(variants: T[], color: string, previous?: T) {

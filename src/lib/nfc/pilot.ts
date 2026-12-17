@@ -5,6 +5,16 @@ export const nfcPilotChecks = [
     detail: "Confirm the exact NTAG 424 DNA SKU and whether the same-lot badges are still writable or already configured. Keep one loose spare and one sewn sample.",
   },
   {
+    id: "station",
+    title: "Confirm the authorized workstation",
+    detail: "Record the approved reader model, operating system, driver and SDK versions with the operator. A URL writer alone is not enough.",
+  },
+  {
+    id: "approval",
+    title: "Confirm profile approval and key custody",
+    detail: "Identify the approved tag profile and key custodian. Never include keys, signed taps or Owner Codes in a checklist.",
+  },
+  {
     id: "loose",
     title: "Scan a loose badge before programming",
     detail: "Use NXP TagInfo on iPhone and Android. Try both faces on a nonmetal surface. Detection confirms readability, not authenticity or write access.",
@@ -25,7 +35,7 @@ export function formatNfcPilotReport(
   return [
     "Garieva Prince NFC pilot — operator notes only",
     "Garment: " + (garmentSerial?.replace(/[\r\n]+/g, " ").trim() || "Sample not linked"),
-    ...nfcPilotChecks.map(({ id, title }) => (checked.includes(id) ? "[x] " : "[ ] ") + title),
+    ...nfcPilotChecks.map(({ id, title, detail }) => (checked.includes(id) ? "[x] " : "[ ] ") + title + "\n    " + detail),
     "This report does not write or authenticate an NFC tag, update inventory, or grant ownership.",
     "Do not program the batch until managed-key verification succeeds with a real test garment.",
   ].join("\n") + "\n";

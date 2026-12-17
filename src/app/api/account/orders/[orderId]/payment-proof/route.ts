@@ -1,3 +1,4 @@
+import { browserFacingRequestOrigin, isCrossOriginWrite } from "@/lib/auth/request-origin";
 import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { z } from "zod";
 import { AccessError, requireUser } from "@/lib/auth/session";
@@ -12,8 +13,8 @@ const errorResponse = (error: string, status: number) => Response.json({ error }
 
 export async function POST(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
   try {
-    const origin = request.headers.get("origin");
-    if ((origin && origin !== new URL(request.url).origin) || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (isCrossOriginWrite(request.method, request.headers, browserFacingRequestOrigin(request.url, request.headers))
+      || request.headers.get("sec-fetch-site") === "cross-site") {
       return errorResponse("Cross-origin request denied.", 403);
     }
     const user = await requireUser();

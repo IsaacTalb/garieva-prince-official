@@ -114,11 +114,11 @@ export async function syncSheetsSnapshot(
   const resource = `${sheetsBase}/${encodeURIComponent(config.spreadsheetId)}`;
   let tabs: { properties?: Tab }[];
   try {
-    const fields = encodeURIComponent("sheets(properties(sheetId,title,sheetType,gridProperties(rowCount,columnCount)))");
+    const fields = encodeURIComponent("spreadsheetId,sheets(properties(sheetId,title,sheetType,gridProperties(rowCount,columnCount)))");
     const metadata = await request(`${resource}?fields=${fields}`, { headers, redirect: "error", signal: AbortSignal.timeout(12000) });
     if (!metadata.ok) throw new SheetsSyncError("tabs");
-    const body = await metadata.json() as { sheets?: { properties?: Tab }[] };
-    if (!Array.isArray(body.sheets)) throw new SheetsSyncError("tabs");
+    const body = await metadata.json() as { spreadsheetId?: string; sheets?: { properties?: Tab }[] };
+    if (body.spreadsheetId !== config.spreadsheetId || !Array.isArray(body.sheets)) throw new SheetsSyncError("tabs");
     tabs = body.sheets;
   } catch {
     throw new SheetsSyncError("tabs");

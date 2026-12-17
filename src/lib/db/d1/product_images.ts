@@ -1,4 +1,5 @@
 import "server-only";
+import { garmentView, type PhotoView } from "@/lib/garment-view";
 import { getDatabase } from "./client";
 import { registerPublishedProductImageWith, reorderProductImagesWith, setPrimaryProductImageWith } from "@/lib/admin/product-gallery-queries";
 import {
@@ -13,6 +14,7 @@ export type ProductImage = {
   id: string;
   product_id: string;
   media_type: ProductImageMediaType;
+  garment_view?: PhotoView | null;
   url: string;
   thumbnail_url: string | null;
   alt_text: string | null;
@@ -52,12 +54,12 @@ export async function createProductImage(input: ProductImageInput): Promise<Prod
   const db = getDatabase();
   const [row] = await db`
     INSERT INTO product_images (
-      id, product_id, media_type, url, thumbnail_url, alt_text, color_variant, sort_order, is_primary
+      id, product_id, media_type, url, thumbnail_url, alt_text, color_variant, sort_order, is_primary, garment_view
     )
     VALUES (
       ${crypto.randomUUID()}, ${values.product_id}, ${values.media_type}, ${values.url},
       ${values.thumbnail_url ?? null}, ${values.alt_text ?? null}, ${values.color_variant ?? null},
-      ${values.sort_order}, ${values.is_primary ? 1 : 0}
+      ${values.sort_order}, ${values.is_primary ? 1 : 0}, ${values.garment_view ?? garmentView(values)}
     )
     RETURNING *
   `;
@@ -75,6 +77,8 @@ export async function updateProductImage(
   const [row] = await db`
     UPDATE product_images SET
       media_type = COALESCE(${values.media_type ?? null}, media_type),
+      garment_view = CASE WHEN COALESCE(${values.media_type ?? null}, media_type) = 'image'
+        THEN COALESCE(${values.garment_view ?? null}, garment_view, 'detail') ELSE NULL END,
       url = COALESCE(${values.url ?? null}, url),
       thumbnail_url = CASE WHEN ${values.thumbnail_url !== undefined ? 1 : 0}
         THEN ${values.thumbnail_url ?? null} ELSE thumbnail_url END,

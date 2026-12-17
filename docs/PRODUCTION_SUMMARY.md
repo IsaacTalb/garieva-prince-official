@@ -7,7 +7,11 @@
 
 ---
 
-## Current status: Phase 18 local release checks passed
+> **Historical summary.** Do not use the old phase counts below to infer current
+> launch readiness. See the [December release checklist](CLIENT_MEETING_RELEASE.md)
+> and [A–J validation notes](DECEMBER_PHASE_A_J_VALIDATION.md) for the current local pass.
+
+## November baseline: Phase 18 local release checks passed
 
 ### Phases Implemented: **1-9, 11-17**
 

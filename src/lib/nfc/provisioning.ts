@@ -1,3 +1,5 @@
+import "server-only";
+
 export type ProvisioningStatus =
   | "unassigned"
   | "testing"
@@ -5,38 +7,41 @@ export type ProvisioningStatus =
   | "qa_passed"
   | "retired";
 
+type Disconnected = { state: "NOT_CONNECTED"; message: string };
 export type ReaderConnection =
-  | { state: "NOT_CONNECTED"; message: string }
-  | { state: "CONNECTED"; readerName: string };
+  | Disconnected
+  | { state: "CONNECTED"; readerName: string; authenticated: boolean };
 
 export type NfcTagReadResult =
-  | { state: "NOT_CONNECTED"; message: string }
-  | { state: "READ"; chipUid: string; tagType: string };
+  | Disconnected
+  | { state: "READ"; chipUid: string; tagType: string; count: number };
 
+type Pair = { productItemId: string; serialNumber: string; chipUid: string };
+type WriteRequest = Pair & { attemptId: string; profileId: string };
 export type ProvisioningResult =
-  | { state: "NOT_CONNECTED"; message: string }
+  | Disconnected
+  | { state: "INTERRUPTED" }
   | { state: "PROVISIONED"; keyVersion: number };
 
 export interface NfcProvisioningAdapter {
   getReaderConnection(): Promise<ReaderConnection>;
   readTag(): Promise<NfcTagReadResult>;
-  provision(input: {
-    productItemId: string;
-    serialNumber: string;
-  }): Promise<ProvisioningResult>;
+  // The authenticated utility must enforce the reservation, expected chip
+  // and single-use attempt at the reader, not just before making this call.
+  provision(input: WriteRequest): Promise<ProvisioningResult>;
+  readBack(): Promise<Disconnected | (Pair & {
+    state: "READ_BACK"; profileId: string; keyVersion: number;
+  })>;
 }
 
-const readerUnavailableMessage =
-  "No NFC reader integration is configured. No tag operation was attempted.";
+const disconnected: Disconnected = {
+  state: "NOT_CONNECTED",
+  message: "No NFC reader integration is configured. No tag operation was attempted.",
+};
 
 export const unavailableNfcProvisioningAdapter: NfcProvisioningAdapter = {
-  async getReaderConnection() {
-    return { state: "NOT_CONNECTED", message: readerUnavailableMessage };
-  },
-  async readTag() {
-    return { state: "NOT_CONNECTED", message: readerUnavailableMessage };
-  },
-  async provision() {
-    return { state: "NOT_CONNECTED", message: readerUnavailableMessage };
-  },
+  async getReaderConnection() { return disconnected; },
+  async readTag() { return disconnected; },
+  async provision() { return disconnected; },
+  async readBack() { return disconnected; },
 };

@@ -1,5 +1,6 @@
 import "server-only";
 import { getDatabase } from "./client";
+import { catalogPriceLabel, listCatalogPage } from "./catalog-list";
 import { publicProductSchema, type PublicProduct } from "@/schemas/catalog";
 import { legacyProductAssetUrl, storefrontProductImage } from "@/components/storefront/product-detail-data";
 
@@ -43,32 +44,21 @@ export async function firstPublishedMedia(ids: string[], legacyOnly = false) {
  return media;
 }
 
-export async function getPublishedProducts(search = "", options: { limit?: number; offset?: number } = {}): Promise<PublicProduct[]> {
+export async function getPublishedProducts(search = "", options: { limit?: number; offset?: number } = {}): Promise<(PublicProduct & { priceLabel: string })[]> {
   const requested = options.limit ?? 48;
   const limit = Number.isFinite(requested) ? Math.min(48, Math.max(1, Math.trunc(requested))) : 48;
   const offset = Number.isSafeInteger(options.offset) ? Math.max(0, options.offset ?? 0) : 0;
   const db = getDatabase();
   const term = search.trim().slice(0, 120);
-  const rows = await db`
-    SELECT id, name, slug, COALESCE(description, '') AS description
-    FROM products
-    WHERE is_active = 1
-      AND (
-        ${term} = ''
-        OR lower(name) LIKE lower(${"%" + term + "%"})
-        OR lower(COALESCE(description, '')) LIKE lower(${"%" + term + "%"})
-      )
-    ORDER BY created_at DESC, id DESC
-    LIMIT ${limit} OFFSET ${offset}
-  `;
-
+  const rows = await listCatalogPage(db, term, limit, offset);
   const media = await firstPublishedMedia(rows.map(row => String(row.id)));
-  return rows.map((row) =>
-    publicProductSchema.parse({
+  return rows.map((row) => ({
+    ...publicProductSchema.parse({
       ...row,
       ...(media.get(String(row.id)) ?? { image_url: null, image_alt: null }),
-    })
-  );
+    }),
+    priceLabel: catalogPriceLabel(row),
+  }));
 }
 
 export async function getPublishedProductBySlug(

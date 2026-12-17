@@ -1,3 +1,4 @@
+import { getCodSettlementDetails } from "@/lib/checkout/cod-settlement";
 import { PaymentInstructions } from "@/components/checkout/checkout-flow";
 import { getCheckoutPayment } from "@/lib/checkout/orders";
 import Link from "next/link";
@@ -25,6 +26,7 @@ export default async function AccountOrderDetailPage({
   const [paymentTable] = await db`SELECT 1 FROM sqlite_master WHERE name='checkout_orders' AND type='table'`;
   const payment = paymentTable && order.paymentStatus === "pending" && order.status === "pending"
     ? await getCheckoutPayment(orderId, user.id) : null;
+  const cod = !payment && order.paymentStatus === "approved" ? await getCodSettlementDetails(db, order.id) : null;
   const shipped = ["shipped", "delivered"].includes(order.status);
 
   return (
@@ -43,6 +45,7 @@ export default async function AccountOrderDetailPage({
             <div><dt>Courier</dt><dd>{order.courier ?? "Not available"}</dd></div>
             <div><dt>Tracking number</dt><dd>{order.trackingNumber ?? "Not available"}</dd></div>
           </dl>
+          {cod && <p>{cod.balanceDue > 0 ? `Deposit approved. ${cod.balanceDue.toLocaleString("en-US")} MMK in merchandise remains due. Digital ownership unlocks after full payment.` : "Merchandise balance settled."}</p>}
           {shipped && order.hasDeliveryChallan ? (
             <div className="delivery-challan-customer">
               <h3>Delivery document</h3>
@@ -62,7 +65,7 @@ export default async function AccountOrderDetailPage({
         </article>
         {payment && <PaymentInstructions key={`${String(payment.proof_revision)}:${String(payment.replacement_reason)}`} receipt={{
           id: String(payment.id), order_number: String(payment.order_number), total_amount: Number(payment.total_amount),
-          amount: Number(payment.amount), balance_due: Number(payment.balance_due), payment_note: String(payment.payment_note),
+          amount: Number(payment.amount), delivery_fee: Number(payment.delivery_fee), balance_due: Number(payment.balance_due), payment_note: String(payment.payment_note),
           proof_submitted_at: typeof payment.proof_submitted_at === "string" ? payment.proof_submitted_at : null,
           proof_revision: payment.proof_revision != null ? Number(payment.proof_revision) : null,
           replacement_reason: typeof payment.replacement_reason === "string" ? payment.replacement_reason : null,

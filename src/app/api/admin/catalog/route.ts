@@ -28,6 +28,8 @@ export async function POST(request: Request) {
               : "Could not allocate a URL handle for this record.";
           case "assignment":
             return "No assignment changed. Check that the campaign and product exist and that the assignment is not already present.";
+          case "add_sizes":
+            return "No sizes added. Check the product and remove sizes that already exist for this color, including hidden sizes.";
           case "variant":
             return "Could not save this variant. Check that the product exists and this color and size combination is not already listed.";
           case "category":
@@ -41,6 +43,14 @@ export async function POST(request: Request) {
         }
       })();
       return adminError(error, 409);
+    }
+    if (input.action === "add_sizes") {
+      const count = input.groups.reduce((total, group) => total + group.sizes.length, 0);
+      const message = `${count} ${count === 1 ? "size" : "sizes"} added.`;
+      return adminMutation({
+        admin_user_id: actor.id, action: "created", entity_type: "variant", entity_id: input.productId,
+        summary: `${message} ${input.groups.map(group => group.color || "Standard").join(", ")}`.slice(0, 500),
+      }, message, { id: input.productId });
     }
     const action = input.action === "delete_variant" || input.action === "revoke_role" ||
       (input.action === "assignment" && input.remove) ? "deleted" :

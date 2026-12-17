@@ -86,22 +86,29 @@ export async function POST(request: Request, { params }: RouteContext) {
         return mediaResponse(true, "Media published. It is visible when the product is live.", image);
       }
       if (value.action === "register") {
+        if (value.garment_view && value.media_type !== "image") throw new MediaError("Choose a still photo for a garment view.", 400);
         const color = await validateColor(value.color_variant);
         const url = await inspectPublicAsset(productId, value.url, value.media_type);
         const thumbnail = value.thumbnail_url ? await inspectPublicAsset(productId, value.thumbnail_url, "image") : null;
         const image = await registerPublishedProductImage({
           product_id: productId, media_type: value.media_type, url,
-          alt_text: value.alt_text, thumbnail_url: thumbnail, color_variant: color,
+          alt_text: value.alt_text, thumbnail_url: thumbnail, color_variant: color, garment_view: value.garment_view,
         });
         if (!image) throw new MediaError("Asset already attached, product unavailable, or the gallery is full.", 409);
         const logged = await logProductMedia(actorId, "created", image.id, `Attached published gallery media to ${name}`);
         return mediaResponse(true, logged ? "Published asset attached." : "Asset attached. Activity logging failed.", image, 201);
       }
       if (value.action === "metadata") {
+        if (value.garment_view) {
+          const asset = await getProductImageById(productId, value.id);
+          if (!asset) throw new MediaError("Gallery asset not found.", 404);
+          if (asset.media_type !== "image") throw new MediaError("Choose a still photo for a garment view.", 400);
+          if (value.color_variant === undefined) await validateColor(asset.color_variant);
+        }
         const color = value.color_variant === undefined ? undefined : await validateColor(value.color_variant);
         const thumbnail = value.thumbnail_url ? await inspectPublicAsset(productId, value.thumbnail_url, "image") : value.thumbnail_url;
         const image = await updateProductImage(productId, value.id, {
-          alt_text: value.alt_text, color_variant: color, thumbnail_url: thumbnail,
+          alt_text: value.alt_text, color_variant: color, thumbnail_url: thumbnail, garment_view: value.garment_view,
         });
         if (!image) throw new MediaError("Gallery asset not found.", 404);
         const logged = await logProductMedia(actorId, "updated", value.id, `Updated product media metadata for ${name}`);

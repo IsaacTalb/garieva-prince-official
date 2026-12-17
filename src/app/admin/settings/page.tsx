@@ -5,6 +5,7 @@ import { isDatabaseConfigured } from "@/lib/db/d1/client";
 import { getHomepageCover } from "@/lib/db/d1/homepage-cover";
 import { ComingSoonForm } from "@/components/admin/coming-soon-form";
 import { HomepageCoverForm } from "@/components/admin/homepage-cover-form";
+import { CheckoutSetup } from "@/components/admin/checkout-setup";
 import { CircleAlert } from "lucide-react";
 
 export const metadata = { title: "Settings" };
@@ -25,6 +26,7 @@ export default async function AdminSettingsPage() {
         <p>Control the homepage presentation and live collection experience.</p>
       </PageIntro>
       <section className="page-content admin-settings-layout">
+        <CheckoutSetup />
         <div className="admin-settings-heading">
           <div>
             <p className="eyebrow">Homepage</p>

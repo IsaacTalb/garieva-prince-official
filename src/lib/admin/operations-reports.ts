@@ -2,7 +2,7 @@ import { validReportDate } from "./sheets-export";
 
 export type ReportsDatabase = (query: TemplateStringsArray, ...params: unknown[]) =>
   Record<string, unknown>[] | Promise<Record<string, unknown>[]>;
-export type ReportKind = "receipts" | "tracking";
+export type ReportKind = "receipts" | "tracking" | "cod_cash";
 export type SheetCell = string | number | null;
 export type OperationsReport = { headers: string[]; rows: SheetCell[][] };
 export type ReportRange = { from: string; to: string };
@@ -42,6 +42,19 @@ export async function getOperationsReport(
     return {
       headers: ["Myanmar date", "Approved payments", "MMQR receipts (MMK)", "COD deposits (MMK)", "Total receipts (MMK)"],
       rows: rows.map(row => [String(row.day), Number(row.count), Number(row.mmqr), Number(row.cod), Number(row.mmqr) + Number(row.cod)]),
+    };
+  }
+  if (kind === "cod_cash") {
+    const rows = await db`
+      SELECT o.order_number, datetime(s.recorded_at,'+6 hours','+30 minutes') AS collected_at,
+        s.merchandise_amount, s.shipping_amount
+      FROM checkout_cod_settlements s JOIN orders o ON o.id=s.order_id
+      WHERE date(s.recorded_at,'+6 hours','+30 minutes') BETWEEN ${from} AND ${to}
+      ORDER BY s.recorded_at, s.order_id LIMIT ${limit + 1}`;
+    if (rows.length > limit) throw new ReportTooLarge();
+    return {
+      headers: ["Order reference", "Collected at (Myanmar time)", "Merchandise balance collected (MMK)", "Delivery fee collected (MMK)"],
+      rows: rows.map(row => [String(row.order_number), String(row.collected_at), Number(row.merchandise_amount), Number(row.shipping_amount)]),
     };
   }
   const rows = await db`

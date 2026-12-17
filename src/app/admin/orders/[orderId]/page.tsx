@@ -1,3 +1,5 @@
+import { CodSettlementForm } from "@/components/admin/cod-settlement-form";
+import { getCodSettlementDetails } from "@/lib/checkout/cod-settlement";
 import { OrderOwnerCode } from "@/components/admin/order-owner-code";
 import { getOrderCodeRecovery } from "@/lib/nfc/order-code-recovery";
 import { PaymentReviewForm } from "@/components/admin/payment-review-form";
@@ -30,6 +32,8 @@ export default async function AdminOrderDetailPage({
   const order = await getAdminOrder(db, orderId, challansAvailable);
   if (!order) notFound();
   const payment = await getPaymentReview(orderId);
+  const cod = payment?.method === "cod" ? await getCodSettlementDetails(db, orderId) : null;
+  const canSettle = cod && await hasAdminCapability(admin.id, "cod:settle");
   const recovery = canReview && order.paymentStatus === "approved" ? await getOrderCodeRecovery(db, orderId) : [];
 
   const canShip =
@@ -59,7 +63,7 @@ export default async function AdminOrderDetailPage({
             <h2>Delivery information</h2>
             <p>{String(payment.delivery_address)}</p>
             <p>Method: {payment.method === "cod" ? "Cash on delivery deposit" : "MMQR full payment"}</p>
-            <p>Remaining item balance: {Number(payment.balance_due).toLocaleString("en-US")} MMK</p>
+            <p>Remaining item balance: {Number(cod?.balanceDue ?? payment.balance_due).toLocaleString("en-US")} MMK</p>
           </div>
           {canReview && payment.proof_submitted_at != null && <div className="content-card">
             <h2>Customer’s payment screenshot</h2>
@@ -73,6 +77,15 @@ export default async function AdminOrderDetailPage({
             proofRevision={payment.proof_revision != null ? Number(payment.proof_revision) : undefined}
             replacementRequested={payment.replacement_reason != null} />}
         </>}
+        {cod?.approved && (cod.balanceDue > 0 || cod.recordedAt) && <section className="content-card" aria-labelledby="cod-collection-title">
+          <h2 id="cod-collection-title">COD merchandise collection</h2>
+          {cod.recordedAt ? <p>Collection recorded. The merchandise balance is settled. Delivery fee still due: {cod.shippingDue.toLocaleString("en-US")} MMK.</p>
+            : <><p>Only the deposit is verified. Record the full merchandise balance before issuing an Owner Code.</p>
+              {canSettle && ["shipped","delivered"].includes(cod.status)
+                ? <CodSettlementForm orderId={order.id} merchandise={cod.balanceDue} shipping={cod.shippingDue} />
+                : <p>The store owner can record this collection after the order ships.</p>}
+            </>}
+        </section>}
         {recovery.length > 0 && <OrderOwnerCode orderId={order.id} items={recovery} />}
         {challansAvailable ? <DeliveryChallanAdmin
           canShip={canShip}

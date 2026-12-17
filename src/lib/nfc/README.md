@@ -80,3 +80,83 @@ This does not create `nfc_tags`, establish an ownership claim, allocate a
 garment to an order, change sellable inventory, or verify a real chip.
 Use the provisioning checklist to prepare a registered item for a separate
 authorized hardware workflow.
+
+## H · Workstation contract (not connected)
+
+There is **no approved reader or production write path**. No operator should
+use an ordinary URL writer or a public browser form to personalize a badge.
+
+| Required approval before integration | Current evidence |
+| --- | --- |
+| Reader model, firmware, connection and tested OS/driver versions | Unknown. Obtain the client's actual workstation specification. |
+| Supported SDK and license | Unknown. Require vendor confirmation of NTAG 424 DNA authenticated programming and read-back, not just NDEF/UID support. |
+| Supplier SKU, lot and personalization/lock state | Rubber NTAG 424 DNA badges are planned. Confirm exact SKU, writable settings and custody handoff with the supplier. |
+| Signed-off profile ID/version and key custodian | Not supplied. Name the authorized custodian and review managed key access, rotation, revocation and recovery out of band. |
+| QA samples | Require explicit authorization for one loose and one sewn same-lot sample before any physical write. |
+
+The inventory selector shows serial, product, color, size and catalog ID
+(variant ID or base product ID; no separate SKU column exists). A manufacturing
+identity is not a tag binding. The checklist download is **not** an audit log.
+
+`workstation.ts` specifies the pilot contract. Only the simulator in
+`tests/nfc-workstation.test.ts` implements it. No production endpoint invokes
+it. The utility must authenticate the workstation **and** the authorized
+operator. Inspect one badge and cross-check the whole selection; confirm that
+exact pairing, read again, then atomically recheck both identities and reserve
+them in `testing` before attempting a write. Enforce the expected chip and
+single-use attempt at the reader itself. A durable reservation and journal
+are prerequisites, not provided by the test double. Record actor, time,
+attempt, item and fixed outcome code only. Never journal hardware diagnostics,
+raw UIDs, proofs, keys or Owner Codes.
+
+On interruption, mismatch, missing journal acknowledgement or an existing
+reservation, quarantine the sample. Reconcile the attempt ID and physical
+read-back with the custodian. Do not clear or retry automatically. A matching
+read-back only reaches **awaiting QA**, not an inventory update. A separately
+approved process must record pre/post-install QA before any release.
+
+## I · Phone tap and verification gates
+
+**Approved NTAG 424 DNA SDM profile: none supplied. Production verification
+remains disabled.** No vendor vectors or production key access have been
+provided. Before enabling a verifier, the custodian must approve the exact
+tag variant, NDEF template and encoding, cryptographic fields and byte ranges,
+counter policy, key-version mapping and rotation rules, independent positive
+and negative vectors, and a reviewed implementation compatible with Workers.
+Do not invent offsets, derive keys in a browser, or treat the synthetic test
+adapter as a cryptographic implementation.
+
+- **Today:** a phone opens the URL encoded on the badge by a normal GET.
+  A plain `/piece/{publicId}` displays the registration, not a verified tap;
+  a retired record displays RETIRED without a claim link or owner panel.
+  GET `/nfc/verify` is isolated from the app and always says UNVERIFIED.
+  No real badge URL has been confirmed and no browser bridge is enabled.
+  A private, no-store JSON POST to `/nfc/verify` accepts only
+  `{ publicId, sdmPayload }` (opaque input, 16 KiB request limit). Even for
+  a valid registration it uses `pendingNfcSdmVerifier`. It returns only a
+  fixed state/message or an equivalent plain HTML verdict, never an owner,
+  UID, serial, key version, raw proof or exception.
+- **After approval:** validate a fragment-only tap design against the exact
+  profile and both phone platforms. The dedicated landing page must strip
+  the fragment from history immediately, then send only the approved fields
+  once by same-origin POST without cookies or referrer. Never encode a proof
+  in a query or path: URL data can reach edge logs before the application.
+  Confirm body logging, traces, third-party scripts, analytics, session replay,
+  cache and service-worker capture are off at every layer. If those guarantees
+  or the fragment transport cannot be validated, do not enable the flow.
+- **Decision:** the reviewed adapter must authenticate and independently
+  resolve the expected garment, badge identity and key version. The server
+  rechecks them and records only a strictly increasing counter for the
+  same item/version in one conditional D1 insert. A prior receipt is not
+  transferable to a later page visit. A payment, profile, Owner Code,
+  matching UID or serial, shared link or screenshot is never a valid proof.
+- **Physical acceptance:** with explicit permission, test one loose badge and
+  one sewn badge using fresh iPhone and Android taps on each. Confirm correct
+  garment and fresh verification, then rehearse replay, tampering, wrong
+  garment/version, disconnected reader and retired tag rejection. Confirm
+  that a saved link alone cannot verify. Inspect redacted audit events, no
+  proof leakage and only one accepted event per counter. Record sample IDs,
+  operator, date, platform and pass/fail in the controlled QA journal.
+  No batch until both samples pass and the custodian signs off. If a gate
+  fails, halt writes, keep the pending verifier and quarantine affected items;
+  never roll back counter history to make a repeated tap pass.

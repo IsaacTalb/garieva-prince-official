@@ -7,6 +7,7 @@ import { ProductUploadField } from "@/components/admin/catalog-create-asset";
 import { publishProductDraft, runProductUploads, type ProductUpload } from "@/components/admin/catalog-create-asset-queue";
 import { toast } from "sonner";
 import { LiquidMaterial, glassHostClass } from "@/components/ui/liquid-material";
+import { garmentView, garmentViews } from "@/lib/garment-view";
 import type { ProductImage } from "@/lib/db/d1/product_images";
 import styles from "./product-gallery-manager.module.css";
 
@@ -23,7 +24,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
     .map((color) => [color.trim().toLowerCase(), color.trim()])).values()];
   const requiresColor = colorOptions.length > 1;
   const savedColor = (color: string | null) => colorOptions.find((name) => name.toLowerCase() === color?.trim().toLowerCase()) ?? "";
-  const [uploadColor, setUploadColor] = useState("");
+  const [uploadColor, setUploadColor] = useState(() => colorOptions.length === 1 ? colorOptions[0] : "");
   const [uploads, setUploads] = useState<ProductUpload[]>([]);
   const [publishSelected, setPublishSelected] = useState(true);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -151,6 +152,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
     if (!panel) return;
     const fields = new FormData(event.currentTarget);
     const metadata = {
+      garment_view: fields.get("view") ?? undefined,
       alt_text: String(fields.get("alt") ?? "").trim() || null,
       color_variant: String(fields.get("color") ?? "").trim() || null,
     };
@@ -165,11 +167,9 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
     <section className={styles.manager} aria-labelledby={heading} aria-busy={busy}>
       <header className={styles.heading}>
         <div>
-          <p className="eyebrow">Product media</p>
-          <h2 id={heading}>Product photos, videos &amp; GIFs</h2>
-          <p>Choose photos, GIFs, or short videos and upload. They’ll be attached automatically. Uncheck the option below to save private drafts instead.</p>
+          <h2 id={heading}>Photos &amp; video</h2>
         </div>
-        <button type="button" disabled={busy || !rows} onClick={() => void openPublished()}><Plus size={16} aria-hidden="true" /> Find previously stored files</button>
+        <button type="button" disabled={busy || !rows} onClick={() => void openPublished()}><Plus size={16} aria-hidden="true" /> Reuse a file</button>
       </header>
       {error && <div role="alert" className={styles.feedback}><p>{error}</p><button type="button" onClick={() => void refresh()}>Retry</button></div>}
       {!error && rows === null && <p role="status">Loading gallery assets…</p>}
@@ -185,14 +185,14 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
         </div>
       )}
       {colorOptions.length > 0 && <label>
-        Colorway for these uploads
+        Upload color
         <select value={savedColor(uploadColor)} disabled={busy || !rows} required={requiresColor}
           onChange={(event) => setUploadColor(event.currentTarget.value)}>
           <option value="">{requiresColor ? "Choose a colorway" : "No color assignment"}</option>
           {colorOptions.map((color) => <option key={color}>{color}</option>)}
         </select>
       </label>}
-      {requiresColor && <p>Choose a colorway once for the whole batch. The selection stays in place for the next batch. Unassigned media won’t appear in a multicolor product’s storefront gallery. Assign older media using the control on its card.</p>}
+      {requiresColor && <p>All selected files will appear under this color only.</p>}
       <ProductUploadField entries={uploads} onChange={setUploads} disabled={busy || !rows} />
       {!productActive && <p>This product is hidden. Upload drafts now or make the product visible to publish.</p>}
       <label>
@@ -207,6 +207,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
       </div>
       {rows?.some((row) => row.is_primary && row.url.startsWith("/api/admin/")) && <p className={styles.feedback}>Your primary asset is private. Choose a published asset as primary to set the storefront cover.</p>}
       {rows?.length === 0 && !error && <p className={styles.feedback}>No gallery assets yet.</p>}
+      {rows?.some((row) => row.media_type === "image") && <p>Set Front and Back once per color. Switch a photo to Detail before replacing its view.</p>}
       {!!rows?.length && <ol className={styles.list}>{rows.map((row, index) => (
         <li key={row.id} className={styles.card}
           onDragOver={(event) => { if (dragId && dragId !== row.id) event.preventDefault(); }}
@@ -236,6 +237,17 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
               {colorOptions.map((color) => <option key={color}>{color}</option>)}
             </select>
           </label>}
+          {row.media_type === "image" && (
+            <div role="group" className={styles.viewPicker} aria-label={`Photo ${index + 1} view, ${row.color_variant ?? "no color"}`}>
+              {garmentViews.map((view) => (
+                <button key={view} type="button" disabled={busy || (requiresColor && !savedColor(row.color_variant))}
+                  aria-pressed={(garmentView(row) ?? "detail") === view}
+                  onClick={() => void update({ action: "metadata", id: row.id, garment_view: view })}>
+                  {view === "front" ? "Front" : view === "back" ? "Back" : "Detail"}
+                </button>
+              ))}
+            </div>
+          )}
           <div className={styles.controls}>
             <button type="button" disabled={busy || index === 0} aria-label={`Move asset ${index + 1} up`} onClick={() => void reorder(index, index - 1)}><ArrowUp size={15} /></button>
             <button type="button" disabled={busy || index === rows.length - 1} aria-label={`Move asset ${index + 1} down`} onClick={() => void reorder(index, index + 1)}><ArrowDown size={15} /></button>
@@ -252,7 +264,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
         <LiquidMaterial show={Boolean(panel)} radius={14} />
         {panel && <form onSubmit={(event) => void submit(event)}>
           <header className={styles.heading}>
-            <h3 id={dialogHeading}>{panel.kind === "register" ? "Find previously stored files" : panel.kind === "edit" ? "Edit media details" : "Remove asset?"}</h3>
+            <h3 id={dialogHeading}>{panel.kind === "register" ? "Reuse a file" : panel.kind === "edit" ? "Edit media details" : "Remove asset?"}</h3>
             <button type="button" aria-label="Close" disabled={busy} onClick={() => dialog.current?.close()}><X size={18} /></button>
           </header>
           {panel.kind === "delete" ? <p>This removes the gallery entry but keeps the underlying file in storage.</p>
@@ -264,7 +276,14 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
                   if (asset) { setAssetUrl(asset.url); setAssetType(asset.type); }
                 }}><option value="">Choose a published file</option>{published.map(({ name, url }) => <option key={url} value={url}>{name}</option>)}</select></label>}
               </>}
-              <label>Alternative text<input name="alt" maxLength={500} defaultValue={panel.kind === "edit" ? panel.row.alt_text ?? "" : ""} aria-describedby="product-gallery-alt-hint" /><small id="product-gallery-alt-hint">For Front and Back buttons on the storefront, give both photos the same color and start their descriptions with “Front:” or “Back:”.</small></label>
+              {(panel.kind === "edit" ? panel.row.media_type : assetType) === "image" && <label>Photo view
+                <select name="view" defaultValue={panel.kind === "edit" ? garmentView(panel.row) ?? "detail" : "detail"}>
+                  <option value="front">Front</option>
+                  <option value="back">Back</option>
+                  <option value="detail">Detail</option>
+                </select>
+              </label>}
+              <label>Alternative text<input name="alt" maxLength={500} defaultValue={panel.kind === "edit" ? panel.row.alt_text ?? "" : ""} aria-describedby="product-gallery-alt-hint" /><small id="product-gallery-alt-hint">Describe the garment, color and visible features. The view is saved separately.</small></label>
               {colorOptions.length > 0 && <label>Colorway
                 <select name="color" required={requiresColor}
                   defaultValue={panel.kind === "edit" ? savedColor(panel.row.color_variant) : ""}>

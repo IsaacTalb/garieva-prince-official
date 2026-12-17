@@ -16,19 +16,19 @@ type ProvisioningPageProps = {
 const workflowSteps = [
   {
     title: "Select a physical garment",
-    description: "Confirm the product, variant, serial number, and item lifecycle status.",
+    description: "Match the catalog ID, color, size and serial to the garment label. Start only with an unassigned badge and an item in manufacturing.",
   },
   {
     title: "Read and identify the NFC tag",
-    description: "A connected reader must confirm the expected NTAG 424 DNA chip and read its UID.",
+    description: "Place just one badge on the approved reader. Check the chip type and stop on a duplicate serial or badge.",
   },
   {
     title: "Associate the tag with the garment",
-    description: "Record the chip UID against the selected item after an operator confirms the match.",
+    description: "Confirm the exact pairing on the authenticated workstation. Re-read the badge before writing.",
   },
   {
     title: "Provision Secure Dynamic Messaging",
-    description: "Provision through a managed key service; AES key material must not enter this app or D1.",
+    description: "Use the approved profile and managed keys. If interrupted, quarantine the badge for review. Do not retry the write.",
   },
   {
     title: "Verify and complete pre-install QA",
@@ -36,7 +36,7 @@ const workflowSteps = [
   },
   {
     title: "Install and complete post-install QA",
-    description: "Verify the installed tag and record the result using the approved reader integration.",
+    description: "Record fresh secure taps on iPhone and Android, both loose and sewn. Release only after separate QA approval.",
   },
 ];
 
@@ -53,6 +53,9 @@ export default async function NfcProvisioningPage({
   const listedItem = items.find((item) => item.productItemId === selectedId);
   const selectedItem = listedItem ?? (selectedId && selectedId.length <= 255 ? (await getNfcInventory(selectedId))[0] : undefined);
   const selectableItems = selectedItem && !listedItem ? [selectedItem, ...items] : items;
+
+  const canPrepare = selectedItem?.itemStatus === "manufacturing" &&
+    selectedItem.provisioningStatus === "unassigned";
 
   return (
     <>
@@ -88,7 +91,7 @@ export default async function NfcProvisioningPage({
               </option>
               {selectableItems.map((item) => (
                 <option key={item.productItemId} value={item.productItemId}>
-                  {item.serialNumber} — {item.productName}
+                  {[item.serialNumber, item.productName, item.color, item.size].filter(Boolean).join(" · ")}
                 </option>
               ))}
             </select>
@@ -124,6 +127,10 @@ export default async function NfcProvisioningPage({
               </div>
               <dl>
                 <div>
+                  <dt>Catalog ID</dt>
+                  <dd style={{ overflowWrap: "anywhere" }}>{selectedItem.catalogId}</dd>
+                </div>
+                <div>
                   <dt>Item status</dt>
                   <dd>{selectedItem.itemStatus}</dd>
                 </div>
@@ -148,9 +155,12 @@ export default async function NfcProvisioningPage({
 
             <div className="content-card">
               <h2>Provisioning steps</h2>
+              {!canPrepare ? (
+                <p role="status">Do not start a new pairing. Ask the operator to review this item’s history.</p>
+              ) : null}
               <ol className="nfc-provision-steps">
                 {workflowSteps.map((step, index) => (
-                  <li key={step.title} data-state={index === 0 ? "ready" : "blocked"}>
+                  <li key={step.title} data-state={index === 0 && canPrepare ? "ready" : "blocked"}>
                     <span className="nfc-provision-step-number">{index + 1}</span>
                     <div>
                       <strong>{step.title}</strong>

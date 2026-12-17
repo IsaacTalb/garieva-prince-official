@@ -6,7 +6,7 @@ import {
   registerPublishedProductImageWith, reorderProductImagesWith, setPrimaryProductImageWith,
 } from "../src/lib/admin/product-gallery-queries";
 import {
-  canonicalPublicUrl, limitedBytes, maxProductAssetBytes, previewPath, validateAsset, resolveGalleryColor,
+  mediaMutation, canonicalPublicUrl, limitedBytes, maxProductAssetBytes, previewPath, validateAsset, resolveGalleryColor,
 } from "../src/lib/admin/product-gallery-validation";
 
 type Value = string | number | null;
@@ -119,4 +119,60 @@ test("gallery media requires an existing color for multicolor products and canon
   assert.equal(resolveGalleryColor([" Blue ", "BLUE"], undefined), null);
   assert.equal(resolveGalleryColor([], undefined), null);
   assert.throws(() => resolveGalleryColor([], "Blue"), /belongs to this product/);
+});
+
+test("0030 preserves existing labels and enforces one front/back per color on writes and moves", async () => {
+  const SQL = await initializeSqlJs();
+  const connection = new SQL.Database();
+  try {
+    for (const name of readdirSync("cloudflare/migrations").sort()) {
+      if (name.endsWith(".sql") && name < "0030") connection.exec(readFileSync(`cloudflare/migrations/${name}`, "utf8"));
+    }
+    connection.exec(`
+      INSERT INTO products(id,name,slug,price) VALUES ('p','Jacket','jacket',150000);
+      INSERT INTO product_images(id,product_id,media_type,url,color_variant,alt_text,is_primary) VALUES
+        ('one','p','image','/images/1.jpg',' Black ','Front — leather jacket',0),
+        ('two','p','image','/images/2.jpg','black','Front: leather jacket',1),
+        ('three','p','image','/images/3.jpg','Black','BACK view — leather jacket',0),
+        ('four','p','image','/images/4.jpg','Blue','Front — blue jacket',0),
+        ('five','p','video','/images/5.mp4','Blue','Back: motion',0),
+        ('six','p','image','/images/6.jpg','Blue','Backdrop',0),
+        ('seven','p','image','/api/admin/products/p/images/seven/file','Blue','Back: private',0);
+    `);
+    connection.exec(readFileSync("cloudflare/migrations/0030_product_garment_views.sql", "utf8"));
+    const read = (id: string) => {
+      const statement = connection.prepare("SELECT garment_view, alt_text, url FROM product_images WHERE id=?");
+      try { statement.bind([id]); assert.ok(statement.step()); return statement.getAsObject(); }
+      finally { statement.free(); }
+    };
+    assert.deepEqual(read("one"), { garment_view: "detail", alt_text: "Front — leather jacket", url: "/images/1.jpg" });
+    assert.equal(read("two").garment_view, "front");
+    assert.equal(read("three").garment_view, "back");
+    assert.equal(read("four").garment_view, "front");
+    assert.equal(read("five").garment_view, null);
+    assert.equal(read("six").garment_view, null);
+    assert.equal(read("seven").url, "/api/admin/products/p/images/seven/file");
+    assert.throws(() => connection.exec("UPDATE product_images SET garment_view='front' WHERE id='one'"), /idx_product_garment_side/);
+    assert.throws(() => connection.exec("UPDATE product_images SET color_variant=' BLACK ' WHERE id='four'"), /idx_product_garment_side/);
+    assert.throws(() => connection.exec("UPDATE product_images SET garment_view='back' WHERE id='five'"), /CHECK/);
+    connection.exec("UPDATE product_images SET garment_view='detail' WHERE id='two'");
+    connection.exec("UPDATE product_images SET garment_view='front' WHERE id='one'");
+    assert.equal(read("seven").garment_view, "back");
+    assert.throws(() => connection.exec("UPDATE product_images SET garment_view='back' WHERE id='six'"), /idx_product_garment_side/);
+    connection.exec("UPDATE product_images SET garment_view='detail' WHERE id='seven'");
+    connection.exec("UPDATE product_images SET garment_view='back' WHERE id='six'");
+    assert.throws(() => connection.exec("UPDATE product_images SET garment_view='back' WHERE id='seven'"), /idx_product_garment_side/);
+    assert.equal(read("one").garment_view, "front");
+    assert.equal(read("six").garment_view, "back");
+  } finally { connection.close(); }
+});
+
+test("a gallery operator can edit just the garment view, but not invent a side", () => {
+  const value = { action: "metadata", id: crypto.randomUUID() };
+  for (const garment_view of ["front", "back", "detail"]) {
+    assert.ok(mediaMutation.safeParse({ ...value, garment_view }).success);
+  }
+  for (const garment_view of [undefined, "Front", "left", null, ""]) {
+    assert.equal(mediaMutation.safeParse({ ...value, garment_view }).success, false);
+  }
 });

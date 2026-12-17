@@ -48,6 +48,7 @@ export async function POST(request: Request) {
         AND pi.id = ${parsed.data.productItemId}
         AND o.status IN ('paid', 'processing', 'shipped', 'delivered')
         AND o.payment_status = 'approved'
+              AND NOT EXISTS (SELECT 1 FROM checkout_unsettled_cod pending WHERE pending.order_id=o.id)
       LIMIT 1
     `;
     if (!orderItem) {

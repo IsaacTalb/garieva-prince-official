@@ -203,7 +203,7 @@ test("full MMQR payments use database prices and exclude delivery from the payab
 });
 
 test("the configured merchant QR proxy returns a bounded downloadable image", async () => {
-  const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const image = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAwUBAScY42YAAAAASUVORK5CYII=", "base64"));
   let requested = false;
   const response = await fetchMerchantQr(
     new URL("https://merchant.example.test/qr.png"),
@@ -443,6 +443,13 @@ test("failed confirmation retries preserve approval, send required details, and 
       "approved",
     );
 
+    // Exercise the existing mail retry after the owner has recorded the full COD balance.
+    await database`INSERT OR IGNORE INTO users (id,email) VALUES ('admin-test','reviewer@example.test')`;
+    await database`UPDATE orders SET status='shipped' WHERE id=${String(order?.id)}`;
+    await database`INSERT INTO checkout_cod_settlements
+      (order_id,receipt_reference,merchandise_amount,shipping_amount,recorded_by)
+      VALUES (${String(order?.id)},'TEST-RECEIPT',65000,0,'admin-test')`;
+
     let shouldFail = true;
     const emails: Array<{ textContent: string }> = [];
     const dependencies = {
@@ -469,7 +476,7 @@ test("failed confirmation retries preserve approval, send required details, and 
     assert.equal(sqlite.exec("SELECT COUNT(*) FROM ownership_claim_codes WHERE status='active'")[0].values[0][0], 1);
     assert.match(emails[1].textContent, /NFC Garment/);
     assert.match(emails[1].textContent, /4,000 MMK/);
-    assert.match(emails[1].textContent, /65,000 MMK/);
+    assert.match(emails[1].textContent, /Remaining merchandise balance payable on arrival: 0 MMK/);
     assert.match(emails[1].textContent, /TRACK-COD-001/);
     const code = emails[1].textContent.match(/Ownership claim code: ([A-F0-9]{40})/)?.[1];
     assert.ok(code);
@@ -568,7 +575,7 @@ test("order recovery lists only eligible unclaimed paid allocations without expo
   const { database, execute, sqlite } = await createDatabase();
   try {
     const order = await placeCheckoutUsingDatabase(
-      checkoutInput(crypto.randomUUID(), "product-nfc", "cod"),
+      checkoutInput(crypto.randomUUID(), "product-nfc", "mmqr"),
       { id: "customer-1", email: "one@example.test" }, database, deliveryConfig,
     );
     const id = String(order?.id);
@@ -638,5 +645,112 @@ test("a requested replacement retains the original privately and blocks stale ap
     assert.equal(await requestProofReplacement(database, orderId, 2, "unreadable"), false);
   } finally {
     sqlite.close();
+  }
+});
+
+test("QR preflight fails closed on bad status, type, bytes, truncated and oversized responses", async () => {
+  const url = new URL("https://merchant.example.test/qr");
+  const png = { "content-type": "image/png" };
+  for (const response of [
+    new Response(null, { status: 503 }),
+    new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } }),
+    new Response("<html>Sign-in required</html>", { headers: png }),
+    new Response(new Uint8Array([255, 216, 255]), { headers: { "content-type": "image/jpeg" } }),
+    new Response(new Uint8Array(2_000_001), { headers: png }),
+    new Response(null, { headers: png }),
+  ]) {
+    assert.equal((await fetchMerchantQr(url, async () => response)).status, 502);
+  }
+  assert.equal((await fetchMerchantQr(url, async () => { throw new Error("offline"); })).status, 502);
+});
+
+test("150K full MMQR, Yangon 10K deposit and Mandalay 10K deposit use the exact payer note and saved delivery fee", async () => {
+  const { database, sqlite } = await createDatabase();
+  const buyer = { id: "customer-1", email: "one@example.test" };
+  try {
+    for (const [method, city, quantity, amount, remaining] of [
+      ["mmqr", "other", 2, 150_000, 0],
+      ["cod", "yangon", 2, 10_000, 140_000],
+      ["cod", "mandalay", 1, 10_000, 65_000],
+    ] as const) {
+      const input = { ...checkoutInput(crypto.randomUUID(), "product-75k", method), city, locality: "Test city" };
+      input.lines[0].quantity = quantity;
+      const order = await placeCheckoutUsingDatabase(input, buyer, database, {
+        deliveryOptions: [{ id: "doorstep", label: "Doorstep delivery", fee: 0 }],
+      });
+      assert.equal(order?.amount, amount);
+      assert.equal(order?.balance_due, remaining);
+      assert.equal(order?.delivery_fee, 0);
+      assert.equal(order?.payment_status, "pending");
+      assert.equal(order?.status, "pending");
+      assert.match(String(order?.payment_note), method === "mmqr" ? /^150K-\d{6}$/ : /^10K-\d{6}$/);
+      assert.equal(order?.id, input.requestId);
+      assert.equal((await getCheckoutPaymentUsingDatabase(input.requestId, buyer.id, database))?.payment_note, order?.payment_note);
+    }
+  } finally { sqlite.close(); }
+});
+
+test("COD below 10K is rejected; exactly 10K currently permits deposit with no remaining merchandise", async () => {
+  const { database, execute, sqlite } = await createDatabase();
+  const buyer = { id: "customer-1", email: "one@example.test" };
+  const input = checkoutInput(crypto.randomUUID(), "product-single", "cod");
+  try {
+    execute("UPDATE products SET price=9999 WHERE id='product-single'");
+    await assert.rejects(placeCheckoutUsingDatabase(input, buyer, database, deliveryConfig), /at least 10,000/);
+    execute("UPDATE products SET price=10000 WHERE id='product-single'");
+    const order = await placeCheckoutUsingDatabase(input, buyer, database, deliveryConfig);
+    assert.equal(order?.amount, 10_000);
+    assert.equal(order?.balance_due, 0);
+    assert.match(String(order?.payment_note), /^10K-\d{6}$/);
+  } finally { sqlite.close(); }
+});
+
+test("new checkout requires ready services; lost-response retries preserve the saved note and one stock hold during outages", async () => {
+  const { database, sqlite } = await createDatabase();
+  const buyer = { id: "customer-1", email: "one@example.test" };
+  const input = checkoutInput(crypto.randomUUID(), "product-single", "cod");
+  const unavailable = { ...deliveryConfig, async beforeReservation() { throw new Error("offline"); } };
+  try {
+    await assert.rejects(placeCheckoutUsingDatabase(input, buyer, database, unavailable), /offline/);
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM orders")[0].values[0][0], 0);
+    assert.equal(sqlite.exec("SELECT stock FROM products WHERE id='product-single'")[0].values[0][0], 1);
+    const first = await placeCheckoutUsingDatabase(input, buyer, database, deliveryConfig);
+    const replay = await placeCheckoutUsingDatabase(input, buyer, database, unavailable);
+    assert.deepEqual(replay, first);
+    assert.deepEqual(await placeCheckoutUsingDatabase(input, buyer, database, null), first);
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM payments")[0].values[0][0], 1);
+    assert.equal(sqlite.exec("SELECT stock FROM products WHERE id='product-single'")[0].values[0][0], 0);
+    assert.equal(await getCheckoutPaymentUsingDatabase(input.requestId, "customer-2", database), null);
+  } finally { sqlite.close(); }
+});
+
+test("reference collisions roll back and retry without duplicate reservations", async () => {
+  const { database, sqlite } = await createDatabase();
+  const buyer = { id: "customer-1", email: "one@example.test" };
+  try {
+    const previous = await placeCheckoutUsingDatabase(checkoutInput(crypto.randomUUID(), "product-75k", "cod"), buyer, database, deliveryConfig);
+    const batch = database.batch;
+    let attempts = 0;
+    database.batch = async (statements) => {
+      attempts++;
+      if (attempts === 1) statements[0].params[1] = previous?.order_number;
+      if (attempts === 2) statements[1].params[4] = previous?.payment_note;
+      return batch(statements);
+    };
+    const current = await placeCheckoutUsingDatabase(checkoutInput(crypto.randomUUID(), "product-75k", "cod"), buyer, database, deliveryConfig);
+    assert.notEqual(current?.payment_note, previous?.payment_note);
+    assert.equal(attempts, 3);
+    assert.equal(sqlite.exec("SELECT COUNT(*) FROM payments")[0].values[0][0], 2);
+    assert.equal(sqlite.exec("SELECT stock FROM products WHERE id='product-75k'")[0].values[0][0], 6);
+  } finally { sqlite.close(); }
+});
+
+test("delivery fields require a real phone format, non-empty address, name, township and Other locality", () => {
+  const input = checkoutInput(crypto.randomUUID(), "product-75k", "mmqr");
+  for (const invalid of [{ phone: "-----" }, { phone: "not a phone" }, { address: " " }, { name: " " }, { township: "  " }, { city: "other", locality: " " }, { discount: 1 }]) {
+    assert.equal(checkoutInputSchema.safeParse({ ...input, ...invalid }).success, false);
+  }
+  for (const phone of ["+95 9 123-456-789", "၀၉၁၂၃၄၅၆၇၈၉"]) {
+    assert.equal(checkoutInputSchema.safeParse({ ...input, phone }).success, true);
   }
 });

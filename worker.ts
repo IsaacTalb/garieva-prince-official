@@ -5,7 +5,8 @@ import {
   dispatchRestockNotifications,
   type RestockDatabase,
 } from "./src/lib/restock/notifications";
-import { sheetsConfiguration, syncSheetsSnapshot, shouldRunDailySheetsSync, type SheetsEnvironment } from "./src/lib/admin/sheets-sync";
+import { refreshSheets } from "./src/lib/admin/sheets-status";
+import { sheetsConfiguration, shouldRunDailySheetsSync, type SheetsEnvironment } from "./src/lib/admin/sheets-sync";
 import { sendRestockEmail } from "./src/lib/restock/email";
 import { createRestockUnsubscribeToken } from "./src/lib/restock/unsubscribe-token";
 
@@ -100,12 +101,9 @@ const worker = {
     );
     if (shouldRunDailySheetsSync(env, event.scheduledTime)) {
       const config = sheetsConfiguration(env);
-      if (!config) {
-        console.error("GP daily Sheets refresh skipped: destination or credentials unavailable.");
-        return;
-      }
-      context.waitUntil(syncSheetsSnapshot(database, config, event.scheduledTime)
-        .then(({ from, to, receiptDays, trackingOrders }) => {
+      context.waitUntil(refreshSheets(database, config, "scheduled")
+        .then(({ from, to, receiptDays, trackingOrders, recorded }) => {
+          if (!recorded) console.error("GP daily Sheets refresh succeeded but status could not be recorded.");
           console.info("GP daily Sheets snapshot refreshed.", { from, to, receiptDays, trackingOrders });
         })
         .catch(() => { console.error("GP daily Sheets snapshot could not be refreshed."); }));

@@ -1,0 +1,18 @@
+.setup {
+  max-width: 820px;
+  border: 1px solid var(--line, #dedee2);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 88%);
+  color: #191a1e;
+  font-size: .9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.setup summary { cursor: pointer; padding: 1rem; font-weight: 650; }
+.setup summary:focus-visible { outline: 2px solid #334c7e; border-radius: inherit; }
+.setup summary span { margin-left: .65rem; color: #56585d; font-weight: 500; font-size: .8rem; }
+.setup div { display: grid; gap: .65rem; padding: 0 1rem 1rem; }
+.setup p { margin: 0; }
+.setup a { text-decoration: underline; text-underline-offset: .18em; }
+.setup code { font-size: .82rem; }
+@media (prefers-reduced-transparency: reduce) { .setup { background: white; } }

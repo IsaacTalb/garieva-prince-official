@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
+import { savePackingLabel, saveStock, operation } from "../src/lib/admin/workspace-operations";
 import { catalogAdminInput, saveCatalogOperation } from "../src/lib/admin/catalog-management";
 import { getAdminDashboardMetrics, getOperationalMetrics } from "../src/lib/admin/dashboard";
 import { getAdminSectionRecords, getAdminRecordPage, adminSections, type AdminSection } from "../src/lib/admin/operations";
@@ -361,4 +362,118 @@ test("catalog generates collision-safe handles and preserves them when names cha
   } finally {
     sqlite.close();
   }
+});
+
+test("stale stock edits cannot undo a checkout reservation or another keeper's change", async () => {
+  const { database, execute, query, sqlite } = await createDatabase();
+  try {
+    execute("INSERT INTO products (id,name,slug,price,stock) VALUES ('p','Coat','coat',75000,3), ('q','Tee','tee',50000,3)");
+    execute("INSERT INTO product_variants (id,product_id,size,stock) VALUES ('v','p','M',3)");
+    execute(`INSERT INTO orders (id,order_number,customer_name,customer_email,customer_phone,total_amount)
+      VALUES ('o','GP-test','Sample','example@example.invalid','100',75000)`);
+    execute(`INSERT INTO checkout_orders (order_id,delivery_address,delivery_option,delivery_fee,payment_reference,payment_note,balance_due)
+      VALUES ('o','Sample address','standard',0,'GP-test','75K-123456',0)`);
+    const variant = { action: "variant_stock", id: "v", stock: 9, expectedStock: 3 } as const;
+    const product = { action: "product_stock", id: "q", stock: 5, expectedStock: 3 } as const;
+    assert.equal(operation.safeParse({ ...product, expectedStock: undefined }).success, false);
+    execute("INSERT INTO order_items (id,order_id,product_id,variant_id,quantity,unit_price) VALUES ('i','o','p','v',1,75000)");
+    assert.equal(await saveStock(database, "keeper", variant, true), false);
+    assert.equal(query("SELECT stock FROM product_variants")[0].stock, 2);
+    assert.equal(await saveStock(database, "keeper", { ...variant, expectedStock: 2 }, true), true);
+    const writes = await Promise.all([5, 7].map(stock => saveStock(database, "keeper", { ...product, stock }, true)));
+    assert.deepEqual(writes, [true, false]);
+    assert.equal(query("SELECT stock FROM products WHERE id='q'")[0].stock, 5);
+    assert.equal(await saveStock(database, "keeper", { ...product, id: "p" }, true), false);
+    execute("UPDATE product_variants SET is_active=0 WHERE id='v'");
+    assert.equal(await saveStock(database, "keeper", { ...variant, expectedStock: 9 }, true), false);
+    assert.equal(query("SELECT * FROM audit_logs WHERE action='stock_updated'").length, 2);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("packing saves tracking only on approved, unshipped orders without changing payment or shipping state", async () => {
+  const { database, execute, query, sqlite } = await createDatabase();
+  try {
+    execute(`INSERT INTO orders (id,order_number,customer_name,customer_email,customer_phone,total_amount)
+      VALUES ('o','GP-test','Sample','example@example.invalid','100',75000)`);
+    const label = { action: "tracking", id: "o", courier: "Test", trackingNumber: "GP-123",
+      expectedCourier: null, expectedTracking: null } as const;
+    assert.equal(operation.safeParse({ ...label, payment_status: "approved" }).success, false);
+    assert.equal(await savePackingLabel(database, "operator", label), false);
+    execute("UPDATE orders SET status='paid', payment_status='approved'");
+    assert.equal(await savePackingLabel(database, "operator", label), true);
+    assert.equal(await savePackingLabel(database, "operator", { ...label, trackingNumber: "GP-456" }), false);
+    assert.deepEqual(query("SELECT status,payment_status,tracking_number FROM orders")[0],
+      { status: "paid", payment_status: "approved", tracking_number: "GP-123" });
+    execute("UPDATE orders SET status='shipped'");
+    assert.equal(await savePackingLabel(database, "operator", {
+      ...label, expectedCourier: label.courier, expectedTracking: label.trackingNumber, trackingNumber: "GP-789",
+    }), false);
+    assert.equal(query("SELECT * FROM audit_logs WHERE action='tracking_updated'").length, 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("product creation saves all color sizes atomically, including price overrides, sold-out and audit rows", async () => {
+  const { database, query, execute, sqlite } = await createDatabase();
+  try {
+    const row = (size: string, initialStock: number, price: number | null = null) => ({ size, initialStock, price });
+    const groups = [
+      { color: "Black", colorHex: "#111111", sizes: [row("M", 14), row("L", 18), row("XL", 0)] },
+      { color: "Blue", colorHex: "#0000FF", sizes: [row("M", 16), row("L", 19), row("XL", 20, 160000)] },
+    ];
+    const payload = { action: "product", name: "Jacket", description: "", price: 150000, active: true, groups };
+    const id = crypto.randomUUID();
+    assert.equal(await saveCatalogOperation(database, "admin", parseCatalogInput(payload), id), true);
+    assert.deepEqual(query(`SELECT v.color_name, v.size, v.stock, COALESCE(v.price,p.price) AS price
+      FROM product_variants v JOIN products p ON v.product_id=p.id WHERE v.is_active=1 ORDER BY v.rowid`),
+      groups.flatMap(group => group.sizes.map(item => ({
+        color_name: group.color, size: item.size, stock: item.initialStock, price: item.price ?? 150000,
+      }))));
+    const db = async (strings: TemplateStringsArray, ...params: unknown[]) => query(strings.join("?"), params);
+    const list = await getAdminRecordPage(db, "products", { stock: "in-stock" });
+    assert.equal(list.records?.[0].stock, 87);
+    assert.equal(list.records?.[0].has_variants, 1);
+    assert.equal(query("SELECT * FROM audit_logs WHERE action='variant'").length, 6);
+    const add = (sizes: ReturnType<typeof row>[]) => parseCatalogInput({
+      action: "add_sizes", productId: id, active: true, groups: [{ color: " black ", sizes }],
+    });
+    assert.equal(await saveCatalogOperation(database, "admin", add([row("S", 3), row(" m ", 99)])), false);
+    assert.equal(query("SELECT * FROM product_variants").length, 6);
+    execute("UPDATE product_variants SET is_active=0 WHERE size='M' AND color_name='Black'");
+    assert.equal(await saveCatalogOperation(database, "admin", add([row("S", 3), row("M", 2)])), false);
+    assert.equal(query("SELECT * FROM audit_logs WHERE action='variant'").length, 6);
+    assert.equal(await saveCatalogOperation(database, "admin", add([row("S", 3), row("XS", 4)])), true);
+    assert.deepEqual(query("SELECT stock,color_hex FROM product_variants WHERE size='XS'"), [{ stock: 4, color_hex: "#111111" }]);
+    assert.equal(query("SELECT * FROM audit_logs WHERE action='variant'").length, 8);
+    execute("UPDATE products SET catalog_removed_at=datetime('now')");
+    assert.equal(await saveCatalogOperation(database, "admin", add([row("XXL", 1)])), false);
+    assert.equal(query("SELECT * FROM product_variants").length, 8);
+    for (const invalid of [
+      { ...payload, id },
+      { ...payload, groups: [{ color: "Blue", sizes: [row("XL", 3), row(" xl ", 5)] }] },
+      { ...payload, groups: [{ color: "Blue", sizes: [row("L", -1)] }] },
+      { ...payload, groups: [...groups, { color: " black ", sizes: [row("XS", 1)] }] },
+      { ...payload, groups: [{ color: "Blue", sizes: [row(" ", 4)] }] },
+    ]) assert.equal(catalogAdminInput.safeParse(invalid).success, false);
+  } finally { sqlite.close(); }
+});
+
+test("a variant write error rolls back the product, its earlier sizes and all audit entries", async () => {
+  const { database, sqlite, query } = await createDatabase();
+  try {
+    sqlite.exec(`CREATE TRIGGER test_size_failure BEFORE INSERT ON product_variants
+      WHEN NEW.size='XL' BEGIN SELECT RAISE(ABORT, 'size fixture rejected'); END;`);
+    await assert.rejects(saveCatalogOperation(database, "admin", parseCatalogInput({
+      action: "product", name: "Jacket", description: "", price: 150000, active: false,
+      groups: [{ color: "Black", sizes: [
+        { size: "M", initialStock: 14, price: null }, { size: "XL", initialStock: 20, price: 160000 },
+      ] }],
+    })), /size fixture rejected/);
+    for (const table of ["products", "product_variants", "audit_logs"]) {
+      assert.equal(query(`SELECT * FROM ${table}`).length, 0);
+    }
+  } finally { sqlite.close(); }
 });

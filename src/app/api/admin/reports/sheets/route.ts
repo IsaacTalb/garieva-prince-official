@@ -1,6 +1,7 @@
 import { adminError, adminMutation } from "@/lib/admin/api-response";
 import { ReportTooLarge } from "@/lib/admin/operations-reports";
-import { SheetsSyncError, sheetsConfiguration, syncSheetsSnapshot } from "@/lib/admin/sheets-sync";
+import { refreshSheets, RefreshBusy } from "@/lib/admin/sheets-status";
+import { SheetsSyncError, sheetsConfiguration } from "@/lib/admin/sheets-sync";
 import { requireAdminCapability } from "@/lib/auth/admin-capabilities";
 import { AccessError } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
@@ -14,13 +15,14 @@ export async function POST(request: Request) {
     }
     const config = sheetsConfiguration(process.env);
     if (!config) return adminError("The approved Google Sheets workbook is not configured.", 503);
-    const refresh = await syncSheetsSnapshot(getDatabase(), config, Date.now());
+    const refresh = await refreshSheets(getDatabase(), config, "manual");
     return adminMutation({
       admin_user_id: admin.id, action: "updated", entity_type: "operations_report", entity_id: "sheets_snapshot",
       summary: "Refreshed daily receipts and tracking in the approved Sheets workbook.",
-    }, "Google Sheets snapshot refreshed.", refresh);
+    }, refresh.recorded ? "Google Sheets snapshot refreshed." : "Sheets updated but GP could not save the refresh status. Check the workbook.", refresh);
   } catch (error) {
     if (error instanceof AccessError) return adminError(error.message, error.status);
+    if (error instanceof RefreshBusy) return adminError("A Sheets refresh is already in progress.", 409);
     if (error instanceof ReportTooLarge) return adminError("The 90-day tracking snapshot exceeds 5,000 orders. Use the CSV export for a narrower range.", 409);
     if (error instanceof SheetsSyncError) {
       const message = {

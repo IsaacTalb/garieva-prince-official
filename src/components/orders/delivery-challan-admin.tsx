@@ -18,12 +18,14 @@ export function DeliveryChallanAdmin({
   trackingNumber,
   document,
   canShip,
+  canRecordTracking = false,
 }: {
   orderId: string;
   courier: string | null;
   trackingNumber: string | null;
   document: DocumentInfo;
   canShip: boolean;
+  canRecordTracking?: boolean;
 }) {
   const router = useRouter();
   const [courierValue, setCourierValue] = useState(courier ?? "");
@@ -31,6 +33,29 @@ export function DeliveryChallanAdmin({
   const [busy, setBusy] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [message, setMessage] = useState("");
+
+  async function saveTracking() {
+    if (busy || !canRecordTracking) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/operations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "tracking", id: orderId, courier: courierValue, trackingNumber: trackingValue,
+          expectedCourier: courier, expectedTracking: trackingNumber,
+        }),
+      });
+      const result = await reportAdminResult(response, "Tracking could not be saved.");
+      setMessage(result.message);
+      if (result.success || response.status === 409) router.refresh();
+    } catch {
+      setMessage(notifyAdminError("Save not confirmed. Check the order before retrying."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -155,6 +180,13 @@ export function DeliveryChallanAdmin({
               onChange={(event) => setTrackingValue(event.currentTarget.value)}
             />
           </label>
+          {canRecordTracking && <>
+            <button className="outline-button" type="button" onClick={saveTracking}
+              disabled={busy || courierValue.trim().length < 2 || trackingValue.trim().length < 2}>
+              Save tracking only
+            </button>
+            <p className="form-hint">Tracking is visible to the buyer. Upload the delivery challan when ready to mark this order shipped.</p>
+          </>}
           <label>
             PDF, JPEG, PNG, or WebP (maximum 10 MB)
             <input

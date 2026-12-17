@@ -1,4 +1,5 @@
 import "server-only";
+import { sizeBatch, sizeGroups } from "./size-batch";
 import { z } from "zod";
 import { allocateCatalogHandleSql, catalogHandleBase } from "./catalog-handle";
 import type { getDatabase, DatabaseBatchStatement } from "@/lib/db/d1/client";
@@ -16,7 +17,9 @@ export const catalogAdminInput = z.discriminatedUnion("action", [
     .refine((entry) => entry.table === "drops" || ["draft", "published", "archived"].includes(entry.status), "Collections can only be draft, published, or archived.")
     .refine((entry) => entry.table === "collections" || Boolean(entry.opensAt), "Drops require a release date."),
   z.strictObject({ action: z.literal("assignment"), table: campaign, id, productId: id, remove: z.boolean() }),
-  z.strictObject({ action: z.literal("product"), id: id.optional(), name, slug, description, price: money, active: z.boolean() }),
+  z.strictObject({ action: z.literal("product"), id: id.optional(), name, slug, description, price: money, active: z.boolean(), groups: sizeGroups.optional() })
+    .refine(entry => !entry.id || !entry.groups, "Use Add sizes on an existing product."),
+  z.strictObject({ action: z.literal("add_sizes"), productId: id, groups: sizeGroups, active: z.boolean() }),
   z.strictObject({ action: z.literal("variant"), id: id.optional(), productId: id, size: z.string().trim().max(50), color: z.string().trim().max(50), colorHex: z.string().regex(/^#[0-9a-f]{6}$/i).transform(value => value.toLowerCase()).optional(), price: money.nullable(), initialStock: z.number().int().min(0).max(1_000_000).optional(), active: z.boolean() }).refine(input => !input.colorHex || Boolean(input.color), "Name the colorway before selecting a swatch.")
     .refine(input => !input.id || input.initialStock === undefined, "Use inventory to change an existing quantity."),
   z.strictObject({ action: z.literal("category"), id, name, slug, active: z.boolean() }),
@@ -32,6 +35,10 @@ export async function saveCatalogOperation(
   newRecordId = crypto.randomUUID(),
 ) {
   const recordId = "id" in input && input.id ? input.id : newRecordId;
+  if (input.action === "add_sizes") {
+    const [added] = await db.batch(sizeBatch(input.productId, input.groups, actorId, input.active));
+    return added === input.groups.reduce((count, group) => count + group.sizes.length, 0);
+  }
   let statement: DatabaseBatchStatement;
   switch (input.action) {
     case "campaign": {
@@ -155,6 +162,8 @@ export async function saveCatalogOperation(
         SELECT ?,?, 'catalog_admin', ?, ?, ${auditJson} WHERE changes() > 0`,
       params: [auditId, actorId, recordId, input.action, JSON.stringify(auditDetails), ...(handleTable ? [recordId] : [])],
     },
+    ...(input.action === "product" && input.groups
+      ? sizeBatch(recordId, input.groups, actorId, true, auditId) : []),
     ...(input.action === "variant" && input.colorHex ? [{
       query: `UPDATE product_variants SET color_hex=?
         WHERE product_id=? AND lower(trim(color_name))=lower(?) AND color_hex IS NOT ?

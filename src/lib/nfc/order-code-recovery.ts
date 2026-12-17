@@ -24,6 +24,7 @@ export async function getOrderCodeRecovery(database: CheckoutDatabase, orderId: 
     JOIN product_items pi ON pi.id = oi.product_item_id AND pi.product_id = oi.product_id
     JOIN products p ON p.id = pi.product_id
     WHERE o.id = ${orderId} AND o.payment_status = 'approved'
+              AND NOT EXISTS (SELECT 1 FROM checkout_unsettled_cod pending WHERE pending.order_id=o.id)
       AND o.status IN ('paid','processing','shipped','delivered') AND pi.status = 'sold'
       AND EXISTS (SELECT 1 FROM payments pay WHERE pay.order_id = o.id AND pay.status = 'approved')
       AND EXISTS (

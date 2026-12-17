@@ -60,8 +60,8 @@ export async function createNfcTag({
   const db = getDatabase();
   
   const [result] = await db`
-    INSERT INTO nfc_tags (product_item_id, chip_uid, tag_type, key_version, provisioning_status)
-    VALUES (${productItemId}, ${chipUid}, ${tagType}, ${keyVersion}, 'testing')
+    INSERT INTO nfc_tags (id, product_item_id, chip_uid, tag_type, key_version, provisioning_status)
+    VALUES (${crypto.randomUUID()}, ${productItemId}, ${chipUid}, ${tagType}, ${keyVersion}, 'testing')
     RETURNING id
   `;
   
@@ -80,7 +80,7 @@ export async function verifyNfcTagAssociation({
 }): Promise<boolean> {
   const db = getDatabase();
   
-  const [result] = await db`SELECT 1 FROM nfc_tags WHERE product_item_id = ${productItemId} AND (chip_uid IS NULL OR chip_uid = ${chipUid}) LIMIT 1`;
+  const [result] = await db`SELECT 1 FROM nfc_tags WHERE product_item_id = ${productItemId} AND chip_uid = ${chipUid} AND length(trim(chip_uid)) > 0 LIMIT 1`;
   
   return !!result;
 }
@@ -104,81 +104,6 @@ export async function verifyNfcTagForItem({
   const [result] = await db`SELECT chip_uid, provisioning_status FROM nfc_tags WHERE product_item_id = ${productItem.id} LIMIT 1`;
   
   return result || null;
-}
-
-/**
- * Provision NFC tag with SDM (Secure Data Mode)
- */
-export async function provisionNfcTag({
-  productId,
-  serialNumber,
-}: {
-  productId: string;
-  serialNumber: string;
-}): Promise<{ chip_uid?: string } | null> {
-  const db = getDatabase();
-  
-  const [productItem] = await db`SELECT id FROM product_items WHERE product_id = ${productId} AND serial_number = ${serialNumber} LIMIT 1`;
-  
-  if (!productItem) return null;
-  
-  // This would call NFC provisioning library in production
-  // For now, mark as provisioned
-  const [nfcTag] = await db`SELECT chip_uid FROM nfc_tags WHERE product_item_id = ${productItem.id} LIMIT 1`;
-  
-  if (nfcTag) {
-    await db`UPDATE nfc_tags SET provisioning_status = 'qa_passed', sdm_enabled = 1 WHERE product_item_id = ${productItem.id}`;
-  }
-  
-  return { chip_uid: nfcTag?.chip_uid };
-}
-
-/**
- * Mark NFC tag as verified by customer tap
- */
-export async function markNfcTagVerified({
-  productId,
-  serialNumber,
-}: {
-  productId: string;
-  serialNumber: string;
-}): Promise<{ chip_uid?: string } | null> {
-  const db = getDatabase();
-  
-  const [productItem] = await db`SELECT id FROM product_items WHERE product_id = ${productId} AND serial_number = ${serialNumber} LIMIT 1`;
-  
-  if (!productItem) return null;
-  
-  const [nfcTag] = await db`SELECT chip_uid FROM nfc_tags WHERE product_item_id = ${productItem.id} LIMIT 1`;
-  
-  if (nfcTag) {
-    await db`UPDATE nfc_tags SET last_verified_at = datetime('now'), provisioning_status = 'provisioned' WHERE product_item_id = ${productItem.id}`;
-  }
-  
-  return { chip_uid: nfcTag?.chip_uid };
-}
-
-/**
- * Update NFC tag provisioning status
- */
-export async function updateNfcTagStatus({
-  productId,
-  serialNumber,
-  provisioningStatus,
-}: {
-  productId: string;
-  serialNumber: string;
-  provisioningStatus: "unassigned" | "testing" | "provisioned" | "qa_passed" | "retired";
-}): Promise<{ chip_uid?: string } | null> {
-  const db = getDatabase();
-  
-  const [productItem] = await db`SELECT id FROM product_items WHERE product_id = ${productId} AND serial_number = ${serialNumber} LIMIT 1`;
-  
-  if (!productItem) return null;
-  
-  const [result] = await db`UPDATE nfc_tags SET provisioning_status = ${provisioningStatus} WHERE product_item_id = ${productItem.id}`;
-  
-  return result ? { chip_uid: "verified" } : null;
 }
 
 /**
@@ -237,27 +162,6 @@ export async function getActiveNfcTags(limit: number = 10): Promise<NfcTag[]> {
   `;
   
   return rows.map(row => ({ ...row, sdm_enabled: row.sdm_enabled === 1 ? true : false }));
-}
-
-/**
- * Check if NFC tag is verified by customer
- */
-export async function isNfcTagVerified({
-  productId,
-  serialNumber,
-}: {
-  productId: string;
-  serialNumber: string;
-}): Promise<boolean> {
-  const db = getDatabase();
-  
-  const [productItem] = await db`SELECT id FROM product_items WHERE product_id = ${productId} AND serial_number = ${serialNumber} LIMIT 1`;
-  
-  if (!productItem) return false;
-  
-  const [nfcTag] = await db`SELECT last_verified_at FROM nfc_tags WHERE product_item_id = ${productItem.id} LIMIT 1`;
-  
-  return !!nfcTag?.last_verified_at;
 }
 
 /**

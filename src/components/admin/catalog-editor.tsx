@@ -6,8 +6,10 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { catalogHandleBase } from "@/lib/admin/catalog-handle";
 import { Dialog } from "@/components/ui/interactive";
-import { CatalogCreateAssetField, ProductUploadField } from "./catalog-create-asset";
-import { runProductUploads, stageCreatedCatalogAsset, type ProductUpload } from "./catalog-create-asset-queue";
+import Link from "next/link";
+import { ProductComposer } from "./product-composer";
+import { CatalogCreateAssetField } from "./catalog-create-asset";
+import { stageCreatedCatalogAsset } from "./catalog-create-asset-queue";
 import { uploadDropCover } from "./drop-cover-upload";
 import styles from "./catalog-forms.module.css";
 
@@ -20,14 +22,23 @@ type Props = {
   open?: boolean;
 };
 
-export function CatalogEditor({ action, table, record, products = [], open = false }: Props) {
+export function CatalogEditor(props: Props) {
+  if (props.action === "product" && !props.record) {
+    return props.open ? <ProductComposer /> : <Link className="primary-link" href="/admin/products/new">Create product</Link>;
+  }
+  if (props.action === "variant" && !props.record) {
+    return <details className={styles.editor}><summary className="primary-link">Add sizes</summary>
+      <ProductComposer products={props.products ?? []} />
+    </details>;
+  }
+  return <SingleEditor {...props} />;
+}
+
+function SingleEditor({ action, table, record, products = [], open = false }: Props) {
   const router = useRouter();
   const [assetFile, setAssetFile] = useState<File | null>(null);
-  const [productUploads, setProductUploads] = useState<ProductUpload[]>([]);
-  const [createdProductId, setCreatedProductId] = useState("");
   const [createdDrop, setCreatedDrop] = useState<{ id: string; name: string; cover: "none" | "pending" | "saved" } | null>(null);
   const [visible, setVisible] = useState(Number(record?.is_active) === 1);
-  const [publishPhotos, setPublishPhotos] = useState(true);
   const [colorHex, setColorHex] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -50,12 +61,12 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
   const resource = action === "campaign" ? (table === "drops" ? "drop" : "collection") :
     action === "variant" ? "variant" : action === "product" ? "product" : action === "category" ? "category" : null;
   const heading = resource ? `${record ? "Edit" : "Create"} ${resource}` : editLabel;
-  const isAssetCreate = !record && (action === "product" || action === "campaign");
+  const isAssetCreate = !record && action === "campaign";
   const descriptions = {
-    product: "Set the storefront identity, price and visibility. Stock is managed separately.",
+    product: "Your base price applies to sizes without an override.",
     drop: "Prepare the storefront listing and specify its release time.",
     collection: "Set up a storefront grouping for related products.",
-    variant: "Add a size to a product color and set its starting quantity.",
+    variant: "Change this size, price or visibility. Use stock to adjust quantity.",
     category: "Edit the name and visibility of this category.",
   };
 
@@ -94,24 +105,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
       return;
     }
     if (createdDrop) { if (assetFile) await finishDropCover(createdDrop.id, assetFile); }
-    else if (createdProductId) await uploadForProduct(createdProductId);
     else await save(payload);
-  }
-
-  async function uploadForProduct(id: string) {
-    setBusy(true);
-    setMessage("");
-    try {
-      const { failed, needsReview } = await runProductUploads(id, productUploads, visible && publishPhotos,
-        (key, status, message) => setProductUploads((entries) => entries.map((entry) =>
-          entry.key === key ? { ...entry, status, message } : entry)));
-      if (failed || needsReview) {
-        setMessageIsError(true);
-        setMessage("The product was created. Review the upload results below. Retry failed files here or open the gallery.");
-      } else {
-        router.push(`/admin/products/${encodeURIComponent(id)}`);
-      }
-    } finally { setBusy(false); }
   }
 
   async function finishDropCover(id: string, file: File) {
@@ -146,12 +140,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
       setMessageIsError(!result.success);
       if (result.success) {
         const createdId = result.data?.id;
-        if (!record && (action === "product" || action === "campaign") && typeof createdId === "string" && createdId) {
-          if (action === "product") {
-            setCreatedProductId(createdId);
-            await uploadForProduct(createdId);
-            return;
-          }
+        if (!record && action === "campaign" && typeof createdId === "string" && createdId) {
           if (table === "drops") {
             setCreatedDrop({ id: createdId, name: String(payload.name), cover: assetFile ? "pending" : "none" });
             if (assetFile) await finishDropCover(createdId, assetFile);
@@ -202,7 +191,7 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
           <h2>{heading}</h2>
           {resource && <p>{descriptions[resource]}</p>}
         </header>
-        {!createdProductId && <>
+        <>
         {["campaign", "product", "category"].includes(action) && <fieldset className={styles.group}><legend>Storefront details</legend><div className={styles.grid}>
           <label>Name<input name="name" required maxLength={100} defaultValue={text("name")} onChange={(event) => setHandleName(event.currentTarget.value)} /></label>
           <p><strong>URL handle</strong> <code>{record ? text("slug") : handleName.trim() ? catalogHandleBase(handleName) : "Enter a name"}</code>
@@ -240,23 +229,15 @@ export function CatalogEditor({ action, table, record, products = [], open = fal
           <label>Role<select name="role"><option value="admin">Admin</option><option value="manager">Manager</option></select></label>
         </>}
         {action === "delete_variant" && <p>Deletion is allowed only with zero stock and no order, garment, cart, restock, or audit references.</p>}
-        </>}
+        </>
         {isAssetCreate && <fieldset className={styles.group}>
           <legend>Storefront media</legend>
-          {action === "product" ? <>
-            <p>Choose photos, GIFs, or short videos. Files are attached automatically when you create a visible product with storefront upload selected. Otherwise they’re saved as private drafts. After adding more than one color, assign each uploaded file to its matching color in the product gallery.</p>
-            <ProductUploadField entries={productUploads} onChange={setProductUploads} disabled={busy} />
-            {visible && !createdProductId && <label><input type="checkbox" checked={publishPhotos} disabled={busy}
-              onChange={(event) => setPublishPhotos(event.currentTarget.checked)} /> Show uploaded media on the storefront</label>}
-          </> : <>
             {table === "drops" && <p>The file is saved as the cover when you create the drop. You can adjust its crop later.</p>}
             <CatalogCreateAssetField file={assetFile} onChange={setAssetFile} attachDirectly={table === "drops"} />
-          </>}
         </fieldset>}
         <div className={styles.footer}>
-          {createdProductId && <a className="outline-button" href={`/admin/products/${encodeURIComponent(createdProductId)}`}>Open product gallery</a>}
-          <button type="submit" disabled={busy || Boolean(createdProductId && !productUploads.some(({ status }) => status === "failed" || status === "queued"))} className="primary-link">
-            {busy ? "Saving…" : createdProductId ? "Upload remaining files" : isCreate && resource ? heading : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save changes"}
+          <button type="submit" disabled={busy} className="primary-link">
+            {busy ? "Saving…" : isCreate && resource ? heading : (action === "revoke_role" || action === "delete_variant") ? editLabel : "Save changes"}
           </button>
         </div>
         </>}

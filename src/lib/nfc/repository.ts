@@ -1,9 +1,11 @@
 import "server-only";
+import { findScanTarget, reserveTap } from "./verification-store";
 import { getDatabase } from "@/lib/db/d1/client";
 import type {
   NfcPassport,
   NfcClaimableItem,
   NfcVerificationTarget,
+  TapReservation,
 } from "./types";
 
 function publicProfileUrl(value: unknown): string | null {
@@ -21,52 +23,11 @@ function publicProfileUrl(value: unknown): string | null {
 export async function getNfcVerificationTarget(
   publicId: string,
 ): Promise<NfcVerificationTarget | null> {
-  const db = getDatabase();
-  const [row] = await db`
-    SELECT
-      pi.id AS product_item_id,
-      pi.status AS item_status,
-      nt.key_version,
-      nt.provisioning_status,
-      nt.sdm_enabled
-    FROM product_items pi
-    LEFT JOIN nfc_tags nt ON nt.product_item_id = pi.id
-    WHERE pi.public_id = ${publicId}
-    LIMIT 1
-  `;
-  if (!row) return null;
-  return {
-    productItemId: String(row.product_item_id),
-    itemStatus: String(row.item_status),
-    keyVersion: row.key_version == null ? null : Number(row.key_version),
-    provisioningStatus:
-      row.provisioning_status == null ? null : String(row.provisioning_status),
-    sdmEnabled: Number(row.sdm_enabled) === 1,
-  };
+  return findScanTarget(getDatabase(), publicId);
 }
 
-export async function recordVerifiedTapCounter(input: {
-  productItemId: string;
-  keyVersion: number;
-  tapCounter: number;
-}): Promise<boolean> {
-  const db = getDatabase();
-  const rows = await db`
-    INSERT INTO nfc_verification_events
-      (id, product_item_id, key_version, tap_counter)
-    SELECT
-      ${crypto.randomUUID()}, ${input.productItemId}, ${input.keyVersion}, ${input.tapCounter}
-    WHERE NOT EXISTS (
-      SELECT 1
-      FROM nfc_verification_events
-      WHERE product_item_id = ${input.productItemId}
-        AND key_version = ${input.keyVersion}
-        AND tap_counter >= ${input.tapCounter}
-    )
-    ON CONFLICT(product_item_id, key_version, tap_counter) DO NOTHING
-    RETURNING id
-  `;
-  return rows.length === 1;
+export async function recordVerifiedTapCounter(input: TapReservation): Promise<boolean> {
+  return reserveTap(getDatabase(), input);
 }
 
 export async function getPublicNfcPassport(
@@ -77,6 +38,7 @@ export async function getPublicNfcPassport(
     SELECT
       pi.id AS product_item_id,
       pi.public_id,
+      CASE WHEN pi.status = 'retired' OR nt.provisioning_status = 'retired' THEN 1 ELSE 0 END AS retired,
       pi.serial_number,
       p.name AS product_name,
       pv.size,
@@ -91,11 +53,13 @@ export async function getPublicNfcPassport(
     FROM product_items pi
     JOIN products p ON p.id = pi.product_id
     LEFT JOIN product_variants pv ON pv.id = pi.variant_id
+    LEFT JOIN nfc_tags nt ON nt.product_item_id = pi.id
     LEFT JOIN ownerships current_ownership
       ON current_ownership.product_item_id = pi.id
       AND current_ownership.is_current = 1
     LEFT JOIN users owner
       ON owner.id = current_ownership.user_id
+      AND pi.status != 'retired' AND COALESCE(nt.provisioning_status, '') != 'retired'
       AND owner.show_profile_publicly = 1
       AND owner.show_wardrobe_publicly = 1
     WHERE pi.public_id = ${publicId}
@@ -103,7 +67,8 @@ export async function getPublicNfcPassport(
   `;
   if (!item) return null;
 
-  const historyRows = await db`
+  const retired = Number(item.retired) === 1;
+  const historyRows = retired ? [] : await db`
     SELECT
       COALESCE(NULLIF(trim(u.name), ''), u.username) AS display_name,
       o.started_at,
@@ -128,7 +93,7 @@ export async function getPublicNfcPassport(
     size: item.size == null ? null : String(item.size),
     color: item.color_name == null ? null : String(item.color_name),
     serialNumber: String(item.serial_number),
-    authenticity: "UNVERIFIED",
+    authenticity: retired ? "RETIRED" : "UNVERIFIED",
     currentOwner:
       item.owner_name == null && item.owner_username == null
         ? null
@@ -180,6 +145,7 @@ export async function getNfcClaimableItem(
           WHERE oi.product_item_id = pi.id
             AND o.status IN ('paid', 'processing', 'shipped', 'delivered')
             AND o.payment_status = 'approved'
+            AND NOT EXISTS (SELECT 1 FROM checkout_unsettled_cod pending WHERE pending.order_id=o.id)
         )
         AND EXISTS (
           SELECT 1 FROM ownership_claim_codes claim
@@ -213,6 +179,7 @@ export async function getNfcClaimableItem(
 
 export type NfcInventoryRow = {
   productItemId: string;
+  catalogId: string;
   publicId: string;
   productName: string;
   serialNumber: string;
@@ -229,6 +196,7 @@ export async function getNfcInventory(itemId: string | null = null): Promise<Nfc
   const rows = await db`
     SELECT
       pi.id AS product_item_id,
+      COALESCE(pi.variant_id, pi.product_id) AS catalog_id,
       pi.public_id,
       pi.serial_number,
       pi.status AS item_status,
@@ -248,6 +216,7 @@ export async function getNfcInventory(itemId: string | null = null): Promise<Nfc
   `;
   return rows.map((row) => ({
     productItemId: String(row.product_item_id),
+    catalogId: String(row.catalog_id),
     publicId: String(row.public_id),
     productName: String(row.product_name),
     serialNumber: String(row.serial_number),

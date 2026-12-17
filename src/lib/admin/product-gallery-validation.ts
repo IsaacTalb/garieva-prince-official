@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { productImageMediaTypeSchema, productImageUrlSchema } from "@/schemas/product-images";
+import { garmentViewSchema, productImageMediaTypeSchema, productImageUrlSchema } from "@/schemas/product-images";
 
 export const maxProductAssetBytes = 5 * 1024 * 1024;
 export const productIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 export const assetMetadata = z.strictObject({
+  garment_view: garmentViewSchema.optional(),
   alt_text: z.string().max(500).nullable().optional(),
   color_variant: z.string().trim().min(1).max(100).nullable().optional(),
   thumbnail_url: productImageUrlSchema.nullable().optional(),
@@ -12,7 +13,7 @@ export const mediaMutation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("register"), url: productImageUrlSchema, media_type: productImageMediaTypeSchema, ...assetMetadata.shape }),
   z.strictObject({ action: z.literal("publish_draft"), id: z.uuid() }),
   z.strictObject({ action: z.literal("metadata"), id: z.uuid(), ...assetMetadata.shape }).refine(
-    ({ alt_text, color_variant, thumbnail_url }) => [alt_text, color_variant, thumbnail_url].some((value) => value !== undefined),
+    ({ alt_text, color_variant, thumbnail_url, garment_view }) => [alt_text, color_variant, thumbnail_url, garment_view].some((value) => value !== undefined),
   ),
   z.strictObject({ action: z.literal("primary"), id: z.uuid() }),
   z.strictObject({ action: z.literal("reorder"), ids: z.array(z.uuid()).min(1).max(100) }),

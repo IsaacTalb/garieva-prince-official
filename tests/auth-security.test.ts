@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { consumeOtpChallenge, storeOtpChallenge } from "../src/lib/auth/otp-challenge";
-import { isCrossOriginWrite } from "../src/lib/auth/request-origin";
+import { browserFacingRequestOrigin, isCrossOriginWrite } from "../src/lib/auth/request-origin";
 import { generateSessionToken, hashSessionToken, sessionCookieName } from "../src/lib/auth/session-token";
 
 type Statement = {
@@ -79,4 +79,14 @@ test("cross-origin and sibling-origin browser writes are rejected", () => {
   assert.equal(isCrossOriginWrite("PATCH", new Headers({ origin: "https://other.example.invalid" }), origin), true);
   assert.equal(isCrossOriginWrite("POST", new Headers({ "sec-fetch-site": "same-site" }), origin), true);
   assert.equal(isCrossOriginWrite("GET", new Headers({ "sec-fetch-site": "cross-site" }), origin), false);
+});
+
+
+test("route handlers handle Next loopback normalization without trusting another host or port", () => {
+  const browser = new Headers({ host: "127.0.0.1:4207", origin: "http://127.0.0.1:4207", "sec-fetch-site": "same-origin" });
+  assert.equal(browserFacingRequestOrigin("http://localhost:4207/api/checkout", browser), "http://127.0.0.1:4207");
+  assert.equal(isCrossOriginWrite("POST", browser, browserFacingRequestOrigin("http://localhost:4207/api/checkout", browser)), false);
+  assert.equal(isCrossOriginWrite("POST", browser, browserFacingRequestOrigin("http://localhost:4208/api/checkout", browser)), true);
+  assert.equal(browserFacingRequestOrigin("https://www.example.test/api/checkout", browser), "https://www.example.test");
+  assert.equal(browserFacingRequestOrigin("http://localhost:4207/api/checkout", new Headers({ host: "example.test:4207" })), "http://localhost:4207");
 });

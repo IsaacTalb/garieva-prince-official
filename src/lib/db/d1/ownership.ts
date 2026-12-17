@@ -197,12 +197,12 @@ export async function getProductItemsWithOwner(limit: number = 10): Promise<Prod
  */
 export async function hasActiveNfcTag(productItemId: string): Promise<boolean> {
   const db = getDatabase();
-  const [result] = await db`SELECT 1 FROM nfc_tags WHERE product_item_id = ${productItemId} LIMIT 1`;
+  const [result] = await db`SELECT 1 FROM nfc_tags WHERE product_item_id = ${productItemId} AND provisioning_status IN ('provisioned', 'qa_passed') AND length(trim(chip_uid)) > 0 LIMIT 1`;
   return !!result;
 }
 
 /**
- * Verify NFC tag UID for a product item
+ * Check the registered UID association only. This is never proof of authenticity.
  */
 export async function verifyNfcTag({
   productItemId,
@@ -215,75 +215,9 @@ export async function verifyNfcTag({
   
   const [result] = await db`SELECT 1 FROM nfc_tags 
     WHERE product_item_id = ${productItemId} 
-    AND (chip_uid IS NULL OR chip_uid = ${chipUid}) LIMIT 1`;
+    AND chip_uid = ${chipUid} AND length(trim(chip_uid)) > 0 LIMIT 1`;
   
   return !!result;
-}
-
-/**
- * Associate an NFC tag UID with a product item
- */
-export async function associateNfcTag({
-  productItemId,
-  chipUid,
-}: {
-  productItemId: string;
-  chipUid: string;
-}): Promise<void> {
-  const db = getDatabase();
-  
-  await db`
-    UPDATE nfc_tags
-    SET chip_uid = ${chipUid}, provisioning_status = 'provisioned'
-    WHERE product_item_id = ${productItemId}
-  `;
-}
-
-/**
- * Mark NFC tag as verified by customer
- */
-export async function verifyNfcTagByUser({
-  serialNumber,
-}: {
-  serialNumber: string;
-}): Promise<{ chip_uid?: string; provisioning_status?: string } | null> {
-  const db = getDatabase();
-  
-  // Get product item by serial number
-  const [productItem] = await db`SELECT * FROM product_items WHERE serial_number = ${serialNumber} LIMIT 1`;
-  
-  if (!productItem) return null;
-  
-  // Verify NFC tag association
-  const [nfcTag] = await db`SELECT chip_uid, provisioning_status FROM nfc_tags 
-    WHERE product_item_id = ${productItem.id} LIMIT 1`;
-  
-  if (nfcTag) {
-    await db`UPDATE nfc_tags SET last_verified_at = datetime('now'), provisioning_status = 'qa_passed' 
-      WHERE product_item_id = ${productItem.id}`;
-  }
-  
-  return { chip_uid: nfcTag?.chip_uid, provisioning_status: nfcTag?.provisioning_status };
-}
-
-/**
- * Update NFC tag status
- */
-export async function updateNfcTagStatus({
-  serialNumber,
-  provisioningStatus,
-}: {
-  serialNumber: string;
-  provisioningStatus: "unassigned" | "testing" | "provisioned" | "qa_passed" | "retired";
-}): Promise<void> {
-  const db = getDatabase();
-  
-  const [productItem] = await db`SELECT id FROM product_items WHERE serial_number = ${serialNumber} LIMIT 1`;
-  
-  if (!productItem) return;
-  
-  await db`UPDATE nfc_tags SET provisioning_status = ${provisioningStatus} 
-    WHERE product_item_id = ${productItem.id}`;
 }
 
 type Ownership = {

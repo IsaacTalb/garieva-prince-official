@@ -104,7 +104,11 @@ export function useProductGallerySwipe({
     onPointerMove,
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => end(event, true),
     onPointerCancel: (event: PointerEvent<HTMLDivElement>) => end(event, false),
-    onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => end(event, false),
+    onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => {
+      // Touch implicitly captures the image first. Its loss bubbles when the stage
+      // takes over, and must not cancel the very swipe that triggered the transfer.
+      if (event.currentTarget === event.target) end(event, false);
+    },
     onPointerLeave: (event: PointerEvent<HTMLDivElement>) => {
       if (gesture.current?.mode === "pending") end(event, false);
     },

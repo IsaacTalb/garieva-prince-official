@@ -20,3 +20,11 @@ export function isCheckoutProofStorageConfigured() {
     return false;
   }
 }
+
+// Return only coarse states. Never pass the source URL, credentials or bucket
+// name to a client component. Presence alone does not prove wallet or R2 access.
+export function checkoutSetup() {
+  const qr = checkoutConfiguration() ? "configured"
+    : process.env.CHECKOUT_MMQR_URL?.trim() ? "invalid" : "missing";
+  return { qr, proofs: isCheckoutProofStorageConfigured() } as const;
+}

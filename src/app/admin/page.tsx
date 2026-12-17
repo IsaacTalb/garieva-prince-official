@@ -1,27 +1,21 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import {
+  ArrowUpRight, Boxes, ChartNoAxesColumn, ChevronDown, ChevronRight, CircleAlert,
+  CreditCard, Layers, Package, Plus, Settings, ShoppingBag, Truck, Users,
+} from "lucide-react";
 import { isPasswordStorageReady } from "@/lib/auth/password-accounts";
 import { getAdminDashboardMetrics, getOperationalMetrics } from "@/lib/admin/dashboard";
 import { requireAdminPageCapability } from "@/lib/auth/admin-capabilities";
-import { redirect } from "next/navigation";
 import { isCustomAuthConfigured } from "@/lib/auth/client";
 import { getDatabase, isDatabaseConfigured } from "@/lib/db/d1/client";
-import Link from "next/link";
-import styles from "@/components/admin/admin-workspace.module.css";
-import {
-  ArrowUpRight,
-  Boxes,
-  CheckCircle2,
-  CircleAlert,
-  CreditCard,
-  Layers,
-  Package,
-  ShoppingBag,
-  Users,
-} from "lucide-react";
+import styles from "./workspace-home.module.css";
 
-export const metadata = { title: "Operations" };
+export const metadata = { title: "Overview" };
 
-function formatCount(value: number) {
-  return new Intl.NumberFormat("en-US").format(value);
+const number = new Intl.NumberFormat("en-US");
+function count(value: number | null) {
+  return value === null ? "Unavailable" : number.format(value);
 }
 
 export default async function AdminPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
@@ -30,212 +24,129 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
   const user = await requireAdminPageCapability();
   if (user.workspaceRole === "stock_keeper") redirect("/admin/stock-room");
   if (user.workspaceRole === "fulfillment") redirect("/admin/fulfillment");
-  const metrics = await getAdminDashboardMetrics(getDatabase());
-  const operations = await getOperationalMetrics(getDatabase(), await searchParams ?? {});
-  const passwordReady = await isPasswordStorageReady().catch(() => null);
-  const cards = [
-    {
-      title: "Products",
-      href: "/admin/products",
-      icon: Package,
-      value: metrics.products.available ? formatCount(metrics.products.total) : "Unavailable",
-      detail: metrics.products.available
-        ? `${formatCount(metrics.products.visible)} visible`
-        : "Product table not found",
-      available: metrics.products.available,
-      action: "Manage products",
-    },
-    {
-      title: "Inventory",
-      href: "/admin/inventory",
-      icon: Boxes,
-      value: metrics.inventory.available ? formatCount(metrics.inventory.total) : "Unavailable",
-      detail: metrics.inventory.available
-        ? `${formatCount(metrics.inventory.lowStock)} variants at low stock`
-        : "Variant visibility schema missing",
-      available: metrics.inventory.available,
-      action: "Review inventory",
-    },
-    {
-      title: "Collections",
-      href: "/admin/collections",
-      icon: Layers,
-      value: metrics.collections.available ? formatCount(metrics.collections.total) : "Setup needed",
-      detail: metrics.collections.available
-        ? `${formatCount(metrics.collections.published)} published`
-        : "Collections table is missing",
-      available: metrics.collections.available,
-      action: metrics.collections.available ? "Manage collections" : "Review storage",
-    },
-    {
-      title: "New Drops",
-      href: "/admin/drops",
-      icon: ShoppingBag,
-      value: metrics.drops.available ? formatCount(metrics.drops.total) : "Setup needed",
-      detail: metrics.drops.available
-        ? `${formatCount(metrics.drops.upcoming)} scheduled or active`
-        : "Drops table is missing",
-      available: metrics.drops.available,
-      action: metrics.drops.available ? "Manage drops" : "Review storage",
-    },
-    {
-      title: "Orders",
-      href: "/admin/orders",
-      icon: ShoppingBag,
-      value: metrics.orders.available ? formatCount(metrics.orders.total) : "Unavailable",
-      detail: metrics.orders.available
-        ? `${formatCount(metrics.orders.awaitingPayment)} awaiting payment review`
-        : "Orders table not found",
-      available: metrics.orders.available,
-      action: "Review orders",
-    },
-    {
-      title: "Customers",
-      href: "/admin/customers",
-      icon: Users,
-      value: metrics.customers.available ? formatCount(metrics.customers.total) : "Unavailable",
-      detail: metrics.customers.available ? "Customer and account records" : "Users table not found",
-      available: metrics.customers.available,
-      action: "View customers",
-    },
+
+  const db = getDatabase();
+  const params = await searchParams ?? {};
+  const [metrics, operations, passwordReady] = await Promise.all([
+    getAdminDashboardMetrics(db),
+    getOperationalMetrics(db, params),
+    isPasswordStorageReady().catch(() => null),
+  ]);
+  const { products, inventory, orders, collections, drops, customers } = metrics;
+  const storageNeedsReview = !inventory.available || !collections.available || !drops.available;
+  const dated = Boolean(operations.range.from || operations.range.to);
+  const queues = [
+    { name: "Review payments", href: "/admin/payments?filter=review", icon: CreditCard },
+    { name: "Pack orders", href: "/admin/fulfillment?queue=pack", icon: Truck },
+    { name: "Check low stock", href: "/admin/stock-room?queue=low", icon: Boxes },
+    { name: "All orders", href: "/admin/orders", icon: ShoppingBag,
+      note: orders.available ? `${count(orders.total)} total · ${count(orders.awaitingPayment)} pending payment` : "Unavailable" },
   ];
-  const storageNeedsReview =
-    !metrics.inventory.available || !metrics.collections.available || !metrics.drops.available;
+  const catalog = [
+    { name: "Products", href: "/admin/products", icon: Package,
+      note: products.available ? `${count(products.visible)} visible of ${count(products.total)}` : "Unavailable" },
+    { name: "Inventory", href: "/admin/inventory", icon: Boxes,
+      note: inventory.available ? `${count(inventory.total)} variants · ${count(inventory.lowStock)} low` : "Unavailable" },
+    { name: "Collections", href: "/admin/collections", icon: Layers,
+      note: collections.available ? `${count(collections.published)} published of ${count(collections.total)}` : "Unavailable" },
+    { name: "New drops", href: "/admin/drops", icon: ShoppingBag,
+      note: drops.available ? `${count(drops.upcoming)} active or scheduled of ${count(drops.total)}` : "Unavailable" },
+  ];
 
   return (
-    <>
-      <section className={styles.overviewHero} aria-labelledby="workbench-title">
-        <div className={styles.introCopy}>
-          <p className={styles.eyebrow}>GARIEVA PRINCE / OPERATIONS</p>
-          <h1 id="workbench-title">Control room<span>.</span></h1>
-          <p>Track sales, manage inventory, and keep orders moving.</p>
-        </div>
-        <Link className={styles.heroAction} href="/admin/payments">
-          <CreditCard size={20} aria-hidden="true" />
-          <span><strong>Payment review</strong><small>Check bank payments and order proof</small></span>
-          <ArrowUpRight size={16} aria-hidden="true" />
-        </Link>
-      </section>
-      <section className="page-content admin-dashboard">
-        <section aria-labelledby="verified-operations">
-          <div className="admin-section-heading">
-            <div>
-              <p className="eyebrow">Verified data</p>
-              <h2 id="verified-operations">Operations</h2>
+    <section className={styles.home} aria-labelledby="workbench-title">
+      <header className={styles.header}>
+        <h1 id="workbench-title">Overview</h1>
+        <Link className={styles.add} href="/admin/products/new"><Plus size={18} aria-hidden="true" />Add product</Link>
+      </header>
+
+      {storageNeedsReview && (
+        <aside className={styles.notice} role="status">
+          <CircleAlert size={18} aria-hidden="true" />
+          <span><strong>Catalog storage needs review.</strong> Check migrations 0016 and 0019 against the D1 ledger before applying changes. <Link href="/admin/collections">Review catalog</Link></span>
+        </aside>
+      )}
+      {passwordReady === false && (
+        <aside className={styles.notice} role="status">
+          <CircleAlert size={18} aria-hidden="true" />
+          <span><strong>Password sign-in is unavailable.</strong> Check migration 0012 and the Worker’s database binding.</span>
+        </aside>
+      )}
+      {operations.failedEmails !== null && operations.failedEmails > 0 && (
+        <aside className={styles.notice} role="status">
+          <CircleAlert size={18} aria-hidden="true" />
+          <span>Failed confirmation emails: {count(operations.failedEmails)}. <Link href="/admin/orders">Check orders</Link></span>
+        </aside>
+      )}
+
+      <div className={styles.groups}>
+        {[{ title: "Orders & stock", items: queues }, { title: "Catalog", items: catalog }].map(({ title, items }) =>
+          <nav key={title} aria-label={title}>
+            <h2>{title}</h2>
+            <div className={styles.list}>
+              {items.map(({ name, href, icon: Icon, note }) =>
+                <Link href={href} key={href} className={styles.row}>
+                  <Icon size={19} strokeWidth={1.65} aria-hidden="true" />
+                  <span>{name}</span>
+                  <small>{note}</small>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </Link>
+              )}
             </div>
-            <span><CheckCircle2 size={15} /> Database snapshot</span>
-          </div>
-          <form method="get" className="admin-date-filter">
-            <label>
-              Receipts reviewed from
-              <input type="date" name="from" defaultValue={operations.range.from} />
-            </label>
-            <label>
-              Through (inclusive)
-              <input type="date" name="to" defaultValue={operations.range.to} />
-            </label>
-            <button type="submit" className="outline-button">Apply date range</button>
-          </form>
-          <div className="admin-operations-grid">
-            <article className={`admin-operation-metric ${styles.receipts}`}>
-              <span className="admin-dashboard-icon"><CreditCard size={18} aria-hidden="true" /></span>
-              <div><p>Verified receipts</p><strong>{operations.verifiedReceipts === null ? "Unavailable" : formatCount(operations.verifiedReceipts)}</strong><small>MMK</small></div>
-            </article>
-            <article className="admin-operation-metric">
-              <span className="admin-dashboard-icon"><CheckCircle2 size={18} /></span>
-              <div><p>Approved-payment orders</p><strong>{operations.paidOrders ?? "Unavailable"}</strong><small>Current snapshot</small></div>
-            </article>
-            <article className="admin-operation-metric">
-              <span className="admin-dashboard-icon"><CircleAlert size={18} /></span>
-              <div><p>Failed confirmation emails</p><strong>{operations.failedEmails ?? "Unavailable"}</strong><small>Current snapshot</small></div>
-            </article>
-            <article className="admin-operation-metric">
-              <span className="admin-dashboard-icon"><ShoppingBag size={18} /></span>
-              <div><p>Unexpired pending transfers</p><strong>{operations.pendingTransfers ?? "Unavailable"}</strong><small>Current snapshot</small></div>
-            </article>
-          </div>
-          <p className="admin-operation-note">
-            Approved-payment orders include deposit-approved orders; they are not necessarily fully paid.
-            Bank-verified receipts use the selected review dates, or all time when blank.
-            Deposits count at their actual received amount; unpaid balances and delivery fees are excluded.
-          </p>
-          <div className="admin-verification-grid">
-            <article className="admin-verification-card">
-              <p className="eyebrow">NFC records</p>
-              <h3>Reader status</h3>
-              {operations.nfc
-                ? <p><strong>{operations.nfc.registered}</strong> registered tags; <strong>{operations.nfc.qaRecorded}</strong> recorded QA-passed tags.</p>
-                : <p>NFC storage unavailable.</p>}
-              <span className="admin-settings-status">Reader disconnected</span>
-              <p>Cryptographic authenticity remains unverified.</p>
-            </article>
-            <article className="admin-verification-card">
-              <p className="eyebrow">Audit trail</p>
-              <h3>Recent admin activity</h3>
-              {operations.activity === null
-                ? <p>Unavailable</p>
-                : operations.activity.length === 0
-                  ? <p>No recorded activity.</p>
-                  : <ul className="admin-activity-list">
-                      {operations.activity.map((row) => (
-                        <li key={String(row.id)}>
-                          <span>{String(row.entity_type)}</span>
-                          <strong>{String(row.action)}</strong>
-                          <small>{String(row.created_at)}</small>
-                        </li>
-                      ))}
-                    </ul>}
-            </article>
-          </div>
-        </section>
-        {storageNeedsReview && (
-          <aside className="admin-schema-notice" role="status">
-            <span className="admin-notice-icon"><CircleAlert size={19} /></span>
-            <div>
-              <strong>Catalog storage needs review</strong>
-              <p>One or more catalog tables or visibility columns are unavailable. Review migrations 0016 and 0019 against the D1 migration ledger and schema before applying anything; do not replay a batch against a mismatched ledger.</p>
-            </div>
-            <Link href="/admin/collections">Review catalog <ArrowUpRight size={15} /></Link>
-          </aside>
+          </nav>
         )}
-        {passwordReady === false && (
-          <aside className="admin-schema-notice admin-schema-notice--warning" role="status">
-            <span className="admin-notice-icon"><CircleAlert size={19} /></span>
-            <div>
-              <strong>Password sign-in is unavailable</strong>
-              <p>Review migration 0012 and the database bound to this Worker before making any schema changes.</p>
+      </div>
+
+      <nav className={styles.tools} aria-label="Store tools">
+        <Link href="/admin/reports"><ChartNoAxesColumn size={17} aria-hidden="true" />Sales reports</Link>
+        <Link href="/admin/settings"><Settings size={17} aria-hidden="true" />Settings</Link>
+        {user.workspaceRole === "owner" && <Link href="/admin/staff-access"><Users size={17} aria-hidden="true" />Staff access</Link>}
+      </nav>
+
+      <div className={styles.list}>
+        <details open={dated} key={`${operations.range.from}:${operations.range.to}`}>
+          <summary className={styles.summary}>
+            <span>Verified receipts</span>
+            <strong>{operations.verifiedReceipts === null ? "Unavailable" : `${count(operations.verifiedReceipts)} MMK`}</strong>
+            <ChevronDown size={17} aria-hidden="true" />
+          </summary>
+          <div className={styles.detail}>
+            <p>Only bank-confirmed amounts, including COD deposits. This excludes outstanding balances and delivery fees. Leave dates blank for all time.</p>
+            <form method="get" className={styles.range}>
+              <label>Reviewed from<input type="date" name="from" defaultValue={operations.range.from} /></label>
+              <label>Through<input type="date" name="to" defaultValue={operations.range.to} /></label>
+              <button type="submit">Apply dates</button>
+              {dated && <Link href="/admin">Clear dates</Link>}
+            </form>
+            <p>Approved orders: <strong>{count(operations.paidOrders)}</strong>. This includes orders with only a deposit paid.</p>
+          </div>
+        </details>
+        <details>
+          <summary className={styles.summary}><span>Store activity</span><ChevronDown size={17} aria-hidden="true" /></summary>
+          <div className={styles.detail}>
+            <div className={styles.stats}>
+              <Link href="/admin/customers">Customers with orders: {customers.available ? count(customers.total) : "Unavailable"}</Link>
+              <Link href="/admin/transfers">Pending transfers: {count(operations.pendingTransfers)}</Link>
+              <span>Failed confirmation emails: {count(operations.failedEmails)}</span>
             </div>
-          </aside>
-        )}
-        <div className="admin-section-heading">
-          <div><p className="eyebrow">Store pulse</p><h2>Overview</h2></div>
-          <span><CheckCircle2 size={15} /> Live database counts</span>
-        </div>
-        <div className="admin-dashboard-grid">
-          {cards.map((card) => (
-            <Link
-              className={`admin-dashboard-card ${styles.overviewTile}`}
-              data-unavailable={!card.available || undefined}
-              href={card.href}
-              key={card.title}
-            >
-              <span className="admin-dashboard-icon"><card.icon size={18} strokeWidth={1.8} /></span>
-              <span className="admin-dashboard-card-title">{card.title}</span>
-              <strong className="admin-dashboard-value">{card.value}</strong>
-              <span className="admin-dashboard-detail">{card.detail}</span>
-              <span className="admin-dashboard-action">{card.action}<ArrowUpRight size={14} /></span>
-            </Link>
-          ))}
-        </div>
-        <div className="admin-section-heading admin-section-heading--quick">
-          <div><p className="eyebrow">Move work forward</p><h2>Quick access</h2></div>
-        </div>
-        <div className="admin-quick-links">
-          <Link href="/admin/orders"><ShoppingBag size={18} /><span><strong>Order operations</strong><small>Review payments, delivery, and tracking</small></span><ArrowUpRight size={15} /></Link>
-          <Link href="/admin/products"><Package size={18} /><span><strong>Catalog studio</strong><small>Edit products and merchandise details</small></span><ArrowUpRight size={15} /></Link>
-          <Link href="/admin/settings"><Layers size={18} /><span><strong>Storefront content</strong><small>Manage the homepage and site settings</small></span><ArrowUpRight size={15} /></Link>
-        </div>
-      </section>
-    </>
+            <h3>Recent actions</h3>
+            {operations.activity === null ? <p>Unavailable</p> : !operations.activity.length ? <p>No recorded activity.</p> :
+              <ul className={styles.log}>
+                {operations.activity.map((row) =>
+                  <li key={String(row.id)}><span>{String(row.entity_type)} · {String(row.action)}</span><time>{String(row.created_at)}</time></li>
+                )}
+              </ul>}
+            <Link href="/admin/activity">View activity <ArrowUpRight size={15} aria-hidden="true" /></Link>
+          </div>
+        </details>
+        <details>
+          <summary className={styles.summary}><span>NFC reader</span><small>Disconnected</small><ChevronDown size={17} aria-hidden="true" /></summary>
+          <div className={styles.detail}>
+            <p>{operations.nfc ? `${count(operations.nfc.registered)} tags registered · ${count(operations.nfc.qaRecorded)} recorded as QA passed.` : "NFC storage unavailable."} Cryptographic authenticity remains unverified.</p>
+            <Link href="/admin/nfc">NFC inventory <ArrowUpRight size={15} aria-hidden="true" /></Link>
+          </div>
+        </details>
+      </div>
+    </section>
   );
 }

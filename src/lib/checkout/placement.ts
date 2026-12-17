@@ -11,13 +11,15 @@ export type CheckoutDatabase = {
 };
 
 export type CheckoutConfiguration = {
+  beforeReservation?: () => Promise<void>;
   deliveryOptions: { id: string; label: string; fee: number }[];
 };
 
 export const checkoutInput = z.strictObject({
   requestId: z.uuid(),
   name: z.string().trim().min(1).max(100),
-  phone: z.string().trim().min(5).max(40),
+  phone: z.string().trim().min(5).max(40).regex(/^\+?[\p{Nd} ()-]+$/u)
+    .refine((phone) => (phone.match(/\p{Nd}/gu)?.length ?? 0) >= 5),
   address: z.string().trim().min(5).max(500),
   city: z.enum(deliveryCities),
   township: z.string().trim().min(1).max(100),
@@ -32,6 +34,7 @@ export const checkoutInput = z.strictObject({
 }).refine((input) => input.city !== "other" || Boolean(input.locality));
 
 export class CheckoutError extends Error {}
+export class CheckoutUnavailable extends CheckoutError {}
 
 export async function getCheckoutPaymentUsingDatabase(
   orderId: string,
@@ -39,7 +42,7 @@ export async function getCheckoutPaymentUsingDatabase(
   db: CheckoutDatabase,
 ) {
   const [order] = await db`
-    SELECT o.id, o.order_number, o.total_amount, o.payment_status, p.amount, p.method,
+    SELECT o.id, o.order_number, o.total_amount, o.status, o.payment_status, checkout.delivery_fee, p.amount, p.method,
            checkout.payment_note, checkout.balance_due, checkout.delivery_city, proof.submitted_at AS proof_submitted_at, proof.revision AS proof_revision, proof.replacement_reason
     FROM orders o JOIN checkout_orders checkout ON checkout.order_id = o.id
     JOIN payments p ON p.order_id = o.id
@@ -55,11 +58,12 @@ export async function placeCheckoutUsingDatabase(
   db: CheckoutDatabase,
   config: CheckoutConfiguration | null,
 ) {
-  const delivery = config?.deliveryOptions.find((option) => option.id === input.deliveryOption);
-  if (!delivery) throw new CheckoutError("Checkout or the selected delivery option is unavailable.");
-
+  // Recover committed orders before checking services needed only for new reservations.
   const existing = await getCheckoutPaymentUsingDatabase(input.requestId, user.id, db);
   if (existing) return existing;
+  if (!config) throw new CheckoutUnavailable("Checkout is temporarily unavailable.");
+  const delivery = config.deliveryOptions.find((option) => option.id === input.deliveryOption);
+  if (!delivery) throw new CheckoutError("The selected delivery option is unavailable.");
   if (input.method === "cod" && !allowsCashOnDelivery(input.city)) {
     throw new CheckoutError("Cash on delivery is only available in Yangon and Mandalay.");
   }
@@ -84,6 +88,7 @@ export async function placeCheckoutUsingDatabase(
   if (input.method === "cod" && merchandiseTotal < COD_DEPOSIT) {
     throw new CheckoutError("Cash on delivery requires an order total of at least 10,000 MMK.");
   }
+  await config.beforeReservation?.();
   const amount = input.method === "cod" ? COD_DEPOSIT : merchandiseTotal;
   const id = input.requestId;
   const items: DatabaseBatchStatement[] = priced.flatMap((line) =>

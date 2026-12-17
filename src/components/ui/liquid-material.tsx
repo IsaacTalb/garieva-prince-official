@@ -32,7 +32,7 @@ export const glassWordmarkClass = styles.wordmark;
 export function LiquidMaterial({
   tone = "light", radius = 22, viewport = "all", show = true,
 }: {
-  tone?: "light" | "dark";
+  tone?: "light" | "dark" | "ice";
   radius?: number;
   viewport?: "all" | "mobile" | "desktop";
   show?: boolean;
@@ -51,8 +51,9 @@ export function LiquidMaterial({
       <LiquidGlass
         backdropRef={backdrop} radius={radius} material="clear" maxScale={1.2}
         renderer="auto" webglScene="off" reveal="immediate"
-        saturation={106} blur={3}
-        background={tone === "dark" ? "rgba(23,22,24,0.76)" : "rgba(255,255,255,0.74)"}
+        saturation={tone === "ice" ? 128 : 106} blur={tone === "ice" ? 12 : 3}
+        background={tone === "dark" ? "rgba(23,22,24,0.76)"
+          : tone === "ice" ? "rgba(255,255,255,0.48)" : "rgba(255,255,255,0.74)"}
         autoTextColor={false} style={lensBounds}
         onDiagnosticsChange={({ strategy }) => { if (layer.current) layer.current.dataset.gpRenderer = strategy; }}
       />

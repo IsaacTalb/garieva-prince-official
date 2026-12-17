@@ -4,16 +4,16 @@ import Link from "next/link";
 import { Facebook, Instagram, Music2, Send, UserRound } from "lucide-react";
 import { PageIntro } from "@/components/shared/page-intro";
 import { getPublicNfcPassport } from "@/lib/nfc/repository";
+import { scanVerdict } from "@/lib/nfc/verify";
 import { nfcVerificationInputSchema } from "@/lib/nfc/types";
 
 export const dynamic = "force-dynamic";
 
-export async function generateMetadata({
-  params,
-}: PageProps<"/piece/[publicId]">) {
-  const { publicId } = await params;
-  return { title: `Garment passport ${publicId}` };
-}
+export const metadata = {
+  title: "Garment passport",
+  referrer: "no-referrer",
+  robots: { index: false, follow: false },
+};
 
 export default async function DigitalPassportPage({
   params,
@@ -36,10 +36,7 @@ export default async function DigitalPassportPage({
           <h2 className="passport-status" data-status={passport.authenticity}>
             {passport.authenticity}
           </h2>
-          <p>
-            This page identifies a registered garment. A static page or URL does
-            not verify the physical NFC tag.
-          </p>
+          <p>{scanVerdict(passport.authenticity).message}</p>
         </section>
 
         <section className="content-card">
@@ -54,6 +51,7 @@ export default async function DigitalPassportPage({
           </dl>
         </section>
 
+        {passport.authenticity !== "RETIRED" && <>
         <section className="content-card">
           <h2>Public ownership</h2>
           {passport.currentOwner ? (
@@ -132,6 +130,7 @@ export default async function DigitalPassportPage({
             Have an ownership code? Claim this piece
           </Link>
         </p>
+        </>}
       </section>
     </>
   );

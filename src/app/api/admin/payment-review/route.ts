@@ -1,3 +1,4 @@
+import { browserFacingRequestOrigin, isCrossOriginWrite } from "@/lib/auth/request-origin";
 import { adminError, adminMutation, adminSuccess } from "@/lib/admin/api-response";
 import { z } from "zod";
 import { AccessError } from "@/lib/auth/session";
@@ -27,8 +28,8 @@ const input = z.discriminatedUnion("action", [
 
 export async function POST(request: Request) {
   try {
-    const origin = request.headers.get("origin");
-    if ((origin && origin !== new URL(request.url).origin) || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (isCrossOriginWrite(request.method, request.headers, browserFacingRequestOrigin(request.url, request.headers))
+      || request.headers.get("sec-fetch-site") === "cross-site") {
       return adminError("Cross-origin request denied.", 403);
     }
     const admin = await requireAdminCapability("payment:review");

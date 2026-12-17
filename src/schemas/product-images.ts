@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { garmentViews } from "@/lib/garment-view";
+
+export const garmentViewSchema = z.enum(garmentViews);
 
 export const productImageMediaTypeSchema = z.enum(["image", "video", "gif"]);
 
@@ -16,6 +19,7 @@ export const productImageUrlSchema = z.string().trim().min(1).max(2048).refine((
 
 const productImageFields = {
   media_type: productImageMediaTypeSchema,
+  garment_view: garmentViewSchema.optional(),
   url: productImageUrlSchema,
   thumbnail_url: productImageUrlSchema.nullable(),
   alt_text: z.string().max(500).nullable(),
@@ -32,6 +36,8 @@ export const productImageInputSchema = z.strictObject({
   color_variant: productImageFields.color_variant.optional(),
   sort_order: productImageFields.sort_order.default(0),
   is_primary: productImageFields.is_primary.default(false),
+}).refine((value) => !value.garment_view || value.media_type === "image", {
+  message: "Only still photos can have a garment view",
 });
 
 export const productImageUpdateSchema = z.strictObject(productImageFields).partial()

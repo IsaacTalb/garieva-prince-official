@@ -148,7 +148,9 @@ export function CatalogRecordTable({
                     )}
                     {stockAction && (
                       <td data-label="Adjust stock">
-                        <CatalogOperationForm action={stockAction} id={id} stock={Number(record.stock)} />
+                        {section === "products" && Number(record.has_variants) === 1
+                          ? <Link className="text-link" href={`/admin/products/${encodeURIComponent(id)}#sizes`}>Manage sizes</Link>
+                          : <CatalogOperationForm action={stockAction} id={id} stock={Number(record.stock)} />}
                       </td>
                     )}
                     {editAction && (
@@ -163,7 +165,7 @@ export function CatalogRecordTable({
                           {(section === "products" || section === "categories" || section === "collections" || section === "drops") && (
                             <CatalogRemoveButton resource={section} id={id} />
                           )}
-                          {(editAction !== "revoke_role" || record.role !== "super_admin") && (
+                          {section !== "products" && (editAction !== "revoke_role" || record.role !== "super_admin") && (
                             <CatalogEditor action={editAction} table={campaign} record={record} products={products} />
                           )}
                           {section === "inventory" && Number(record.stock) === 0 && (

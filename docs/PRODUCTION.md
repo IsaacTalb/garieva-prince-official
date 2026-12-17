@@ -134,9 +134,10 @@ ledger. If the physical schema and ledger differ, reconcile both before
 applying migrations. Do not repair the ledger by hand just to make the
 workflow pass.
 
-The checkout introduced in `0017` requires the public merchant
-`CHECKOUT_MMQR_URL` Worker variable. See [MMQR checkout](ADMIN_OPERATIONS.md#mmqr-checkout)
-for the required payment and delivery checks.
+The public payment QR requires the merchant-approved `CHECKOUT_MMQR_URL`
+Worker variable. See [checkout troubleshooting](GP_PRODUCT_CHECKOUT_REVIEW.md#checkout-diagnose-before-changing-the-storefront)
+for a 503, and [MMQR checkout](ADMIN_OPERATIONS.md#mmqr-checkout) for payment
+and delivery checks. The public health endpoint does not test proof uploads.
 
 ## R2, Brevo, and domain
 
