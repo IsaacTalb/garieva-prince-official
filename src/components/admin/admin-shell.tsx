@@ -16,8 +16,6 @@ import {
   ArrowUpRight,
   Bell,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Image,
   Boxes,
   CreditCard,
@@ -82,7 +80,8 @@ const groups = [
   },
 ];
 
-const fullAccessDock = ["/admin", "/admin/products", "/admin/orders", "/admin/payments"];
+const primaryRoutes = ["/admin", "/admin/orders", "/admin/products", "/admin/payments", "/admin/stock-room", "/admin/fulfillment"];
+const primaryLabels: Record<string, string> = { "/admin": "Home", "/admin/stock-room": "Stock" };
 
 function QueueDock({ stock }: { stock: boolean }) {
   const params = useSearchParams();
@@ -146,7 +145,6 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
 }) {
   const pathname = usePathname();
   const [search, setSearch] = useState("");
-  const [isCollapsed, setIsCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileMenu = useRef<HTMLDetailsElement>(null);
   const visibleGroups = groups
@@ -160,7 +158,7 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
     .filter((group) => group.items.length > 0);
   const items = visibleGroups.flatMap((group) => group.items);
   const term = search.trim().toLocaleLowerCase();
-  const filteredGroups = isCollapsed && !mobileOpen ? visibleGroups : visibleGroups
+  const filteredGroups = visibleGroups
     .map((group) => ({
       ...group,
       items: group.items.filter((item) => item.title.toLocaleLowerCase().includes(term)),
@@ -171,9 +169,9 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
       ? pathname === item.href || pathname === "/admin/overview"
       : pathname === item.href || pathname.startsWith(`${item.href}/`),
   );
-  const dockItems = fullAccessDock
+  const primaryItems = primaryRoutes
     .flatMap((href) => items.filter((item) => item.href === href))
-    .slice(0, 4);
+    .filter((item) => !allowedHrefs || item.href !== "/admin");
 
   useEffect(() => {
     mobileMenu.current?.removeAttribute("open");
@@ -199,27 +197,25 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [mobileOpen]);
-  const nav = (mobile = false) => (
-    <nav aria-label={mobile ? "Mobile administration" : "Administration"}>
+  const nav = () => (
+    <nav aria-label="All administration sections">
       {filteredGroups.map((group) => {
-        const compact = isCollapsed && !mobile;
         const links = group.items.map((item) => (
           <Link
             href={item.href}
             key={item.href}
             aria-label={item.title}
-            title={compact ? item.title : undefined}
             aria-current={currentItem?.href === item.href ? "page" : undefined}
             onClick={() => {
               setSearch("");
-              if (mobile) mobileMenu.current?.removeAttribute("open");
+              mobileMenu.current?.removeAttribute("open");
             }}
           >
             <item.icon size={18} strokeWidth={1.7} aria-hidden="true" />
             <span>{item.title}</span>
           </Link>
         ));
-        if (group.title === "Workspace" || compact || term) {
+        if (group.title === "Workspace" || term) {
           return <div className="admin-nav-group" key={group.title}>{links}</div>;
         }
         const selected = group.items.some((item) => item.href === currentItem?.href);
@@ -231,7 +227,7 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
         );
       })}
       <form action="/api/auth/logout" method="post" className={styles.signOut}>
-        <button type="submit" aria-label="Sign out"><LogOut size={17} aria-hidden="true" />{(!isCollapsed || mobile) && "Sign out"}</button>
+        <button type="submit" aria-label="Sign out"><LogOut size={17} aria-hidden="true" />Sign out</button>
       </form>
       {filteredGroups.length === 0 && <p className="admin-nav-empty">No matching sections.</p>}
     </nav>
@@ -239,83 +235,53 @@ export function AdminShell({ children, allowedHrefs, canManageStaff = false }: {
 
   return (
     <div className={`admin-shell ${styles.shell}`} data-admin-menu-open={mobileOpen}>
-      <aside className={`admin-sidebar${isCollapsed ? ` ${styles.collapsed}` : ""} ${glassHostClass}`} data-gp-glass="panel" aria-label="Admin workspace">
-        <LiquidMaterial radius={0} viewport="desktop" />
-        <div className={styles.brandRow}>
-          <Link className="admin-sidebar-brand" href="/admin" aria-label="Garieva Prince admin">
-            <span className="admin-brand-mark">GP</span>
-            <span className="admin-brand-copy"><strong>Garieva Prince</strong></span>
-          </Link>
-          <button type="button" onClick={() => setIsCollapsed((value) => !value)}
-            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-expanded={!isCollapsed} className={styles.sidebarToggle}>
-            {isCollapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronLeft size={16} aria-hidden="true" />}
-          </button>
-        </div>
-        <label className="admin-sidebar-search">
-          <Search size={16} aria-hidden="true" />
-          <span className="sr-only">Find an admin section</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.currentTarget.value)}
-            placeholder="Find a section"
-          />
-        </label>
-        {nav()}
-      </aside>
-      <div className={`admin-main ${styles.main}`} data-staff-dock={dockItems.length > 0} data-queue-dock={!!allowedHrefs}>
+      <div className={`admin-main ${styles.main}`} data-staff-dock={!!allowedHrefs} data-queue-dock={!!allowedHrefs}>
         <header className={`admin-topbar ${styles.topbar}`}>
-          <details ref={mobileMenu} className="admin-mobile-nav" onToggle={(event) => setMobileOpen(event.currentTarget.open)}>
-            <summary aria-label={mobileOpen ? "Close administration menu" : "Open administration menu"}>
-              {mobileOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
-            </summary>
-            <div className={`admin-mobile-panel ${glassHostClass}`} data-gp-glass="panel">
-              <LiquidMaterial show={mobileOpen} radius={18} />
-              <label className="admin-sidebar-search">
-                <Search size={16} aria-hidden="true" />
-                <span className="sr-only">Find an admin section</span>
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.currentTarget.value)}
-                  placeholder="Find a section"
-                />
-              </label>
-              {nav(true)}
-            </div>
-          </details>
-          <div className="admin-breadcrumbs">
-            <Link href="/admin" className={styles.workspaceLabel}>GP Admin</Link>
-            {currentItem && currentItem.href !== "/admin" && (
-              <>
-                <span aria-hidden="true">/</span>
-                <span aria-current="page">{currentItem.title}</span>
-              </>
-            )}
-          </div>
+          <Link className={styles.workbenchBrand} href="/admin" aria-label="Garieva Prince admin">
+            <span className="admin-brand-mark" aria-hidden="true">GP</span>
+            <strong>Garieva Prince <small>Operations</small></strong>
+          </Link>
           <div className="admin-topbar-actions">
             <AdminInstall />
             <Link className="admin-store-link" href="/" aria-label="View storefront">
-              <Store size={15} />
-              <span>View storefront</span>
-              <ArrowUpRight size={14} />
+              <Store size={16} aria-hidden="true" /><span>Storefront</span><ArrowUpRight size={14} aria-hidden="true" />
             </Link>
             <Link className="admin-account-link" href="/account" aria-label="Your account">
-              <UserRound size={17} />
+              <UserRound size={17} aria-hidden="true" />
             </Link>
+            <details ref={mobileMenu} className={`admin-mobile-nav ${styles.toolsMenu}`} onToggle={(event) => setMobileOpen(event.currentTarget.open)}>
+              <summary aria-label={mobileOpen ? "Close all sections" : "All sections"}>
+                {mobileOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
+              </summary>
+              <div className={`admin-mobile-panel ${glassHostClass}`} data-gp-glass="panel">
+                <LiquidMaterial show={mobileOpen} radius={18} />
+                <label className="admin-sidebar-search">
+                  <Search size={16} aria-hidden="true" />
+                  <span className="sr-only">Find an admin section</span>
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.currentTarget.value)}
+                    placeholder="Find a section"
+                  />
+                </label>
+                {nav()}
+              </div>
+            </details>
           </div>
         </header>
+        <nav className={styles.sectionTabs} aria-label="Primary admin sections">
+          {primaryItems.map((item) => (
+            <Link key={item.href} href={item.href} aria-current={currentItem?.href === item.href ? "page" : undefined}>
+              <item.icon size={17} aria-hidden="true" /><span>{primaryLabels[item.href] ?? item.title}</span>
+            </Link>
+          ))}
+        </nav>
         <ConnectionStatus />
         {children}
-        {dockItems.length > 0 && !mobileOpen && (
-          <nav className={styles.dock} aria-label="Admin quick navigation">
-            {allowedHrefs ? <QueueDock stock={allowedHrefs.includes("/admin/stock-room")} /> : dockItems.map((item) => (
-              <Link href={item.href} key={item.href} aria-current={currentItem?.href === item.href ? "page" : undefined}>
-                <item.icon size={19} aria-hidden="true" />
-                <span>{item.title}</span>
-              </Link>
-            ))}
+        {allowedHrefs && !mobileOpen && (
+          <nav className={styles.dock} aria-label="Work queues">
+            <QueueDock stock={allowedHrefs.includes("/admin/stock-room")} />
           </nav>
         )}
         <Toaster position="bottom-right" richColors closeButton />

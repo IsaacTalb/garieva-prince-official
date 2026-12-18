@@ -40,8 +40,12 @@ export default async function AdminOrdersPage({ searchParams }: {
       </PageIntro>
       <section className="page-content">
         {!challansAvailable && <p>Orders are available. Apply D1 migration 0010 to manage delivery challans.</p>}
-        <form method="get" className="admin-catalog-filters">
+        <form method="get" className={styles.orderSearch}>
           <label>Search orders<input type="search" name="q" maxLength={100} defaultValue={query.q} placeholder="Order, customer or tracking number" /></label>
+          <button className="primary-link" type="submit">Search</button>
+          <details className={styles.orderFilters} open={query.status !== "all" || query.payment !== "all" || undefined}>
+            <summary>Filters &amp; sorting</summary>
+            <div className="admin-catalog-filters">
           <label>Order status<select name="status" defaultValue={query.status}><option value="all">All</option>
             {adminOrderStatuses.map((status) => <option value={status} key={status}>{status}</option>)}
           </select></label>
@@ -56,6 +60,8 @@ export default async function AdminOrdersPage({ searchParams }: {
           </select></label>
           <button type="submit">Apply filters</button>
           <Link className="text-link" href="/admin/orders">Clear filters</Link>
+            </div>
+          </details>
         </form>
         <nav className={styles.pagination} aria-label="Order pages">
           {page > 1 && <Link href={pageUrl(page - 1)}>Previous</Link>}

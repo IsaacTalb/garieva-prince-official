@@ -38,7 +38,8 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
   const queues = [
     { name: "Review payments", href: "/admin/payments?filter=review", icon: CreditCard },
     { name: "Pack orders", href: "/admin/fulfillment?queue=pack", icon: Truck },
-    { name: "Check low stock", href: "/admin/stock-room?queue=low", icon: Boxes },
+    { name: "Check low stock", href: "/admin/stock-room?queue=low", icon: Boxes,
+      note: inventory.available ? `${count(inventory.lowStock)} low-stock variants` : "Unavailable" },
     { name: "All orders", href: "/admin/orders", icon: ShoppingBag,
       note: orders.available ? `${count(orders.total)} total · ${count(orders.awaitingPayment)} pending payment` : "Unavailable" },
   ];
@@ -56,7 +57,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
   return (
     <section className={styles.home} aria-labelledby="workbench-title">
       <header className={styles.header}>
-        <h1 id="workbench-title">Overview</h1>
+        <div><p className={styles.kicker}>Garieva Prince operations</p><h1 id="workbench-title">Today’s work</h1></div>
         <Link className={styles.add} href="/admin/products/new"><Plus size={18} aria-hidden="true" />Add product</Link>
       </header>
 
@@ -80,7 +81,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
       )}
 
       <div className={styles.groups}>
-        {[{ title: "Orders & stock", items: queues }, { title: "Catalog", items: catalog }].map(({ title, items }) =>
+        {[{ title: "Start here", items: queues }, { title: "Catalog", items: catalog }].map(({ title, items }) =>
           <nav key={title} aria-label={title}>
             <h2>{title}</h2>
             <div className={styles.list}>

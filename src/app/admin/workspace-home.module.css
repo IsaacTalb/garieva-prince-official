@@ -83,3 +83,12 @@ details[open] > .summary > svg { transform: rotate(180deg); }
   .tools a { padding: 8px 4px; }
   .row { column-gap: 7px; }
 }
+
+.home .kicker {
+  margin-bottom: 5px;
+  color: var(--staff-muted);
+  font-size: .74rem;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}

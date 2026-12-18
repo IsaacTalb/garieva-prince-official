@@ -607,3 +607,75 @@
 @media (forced-colors: active) {
   .shell nav a[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* Operations, inspired by the WSC demo: a compact masthead, one row of
+   daily work areas, and a separate panel for the less frequent tools. */
+.shell .topbar {
+  width: 100%;
+  padding-inline: max(var(--staff-edge), env(safe-area-inset-left));
+}
+.workbenchBrand {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+  color: var(--staff-text);
+  line-height: 1.1;
+  letter-spacing: -.03em;
+}
+.workbenchBrand strong { font-size: clamp(.94rem, 2.3vw, 1.2rem); white-space: nowrap; }
+.workbenchBrand small { display: block; margin-top: 3px; color: var(--staff-muted); font-size: .69rem; letter-spacing: .03em; font-weight: 560; }
+.shell .toolsMenu { display: block; position: relative; }
+.shell .toolsMenu > summary { display: grid; width: 44px; height: 44px; place-items: center; list-style: none; cursor: pointer; }
+.shell .toolsMenu > summary::-webkit-details-marker { display: none; }
+.shell .toolsMenu > :global(.admin-mobile-panel) {
+  position: absolute;
+  inset: 50px 0 auto auto;
+  z-index: 35;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - 80px - env(safe-area-inset-top));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  border: 1px solid var(--staff-line);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 14px 40px #17171925;
+}
+.shell .toolsMenu nav { position: static; display: grid; width: auto; border: 0; box-shadow: none; padding: 0; background: transparent; }
+.shell .toolsMenu nav :global(.admin-nav-group) { display: grid; gap: 3px; }
+.shell .toolsMenu nav a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; }
+.sectionTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: min(100%, 1120px);
+  margin: 14px auto 0;
+  padding-inline: var(--staff-edge);
+}
+.sectionTabs a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--staff-line);
+  border-radius: 15px;
+  background: #fff;
+  color: var(--staff-text);
+  font-size: .84rem;
+  font-weight: 650;
+}
+.sectionTabs a:hover { background: #f0f0f2; }
+.sectionTabs a[aria-current="page"] { background: #171719; border-color: #171719; color: #fff; }
+.shell .main :global(.page-intro), .shell .main :global(.page-content) { max-width: 1120px; margin-inline: auto; }
+@media (max-width: 540px) {
+  .sectionTabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sectionTabs a { padding-inline: 3px; gap: 4px; font-size: clamp(.69rem, 2.75vw, .84rem); }
+  .sectionTabs a svg { width: 14px; flex: none; }
+  .workbenchBrand :global(.admin-brand-mark) { display: none; }
+  .shell :global(.admin-store-link) span, .shell :global(.admin-store-link) svg:last-child { display: none; }
+}

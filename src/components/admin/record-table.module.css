@@ -33,3 +33,16 @@
 .dialogActions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
 .button { border: 1px solid #8c8c8c; border-radius: .5rem; padding: .35rem .65rem; }
 .primary { background: #181818; color: #fff; }
+
+.orderSearch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px 10px;
+  margin-bottom: 14px;
+}
+.orderSearch > label { display: grid; gap: 5px; font-size: .85rem; font-weight: 650; }
+.orderSearch > label input { width: 100%; padding: 8px 12px; }
+.orderSearch > button { min-height: 45px; }
+.orderFilters { grid-column: 1 / -1; }
+.orderFilters > summary { width: fit-content; cursor: pointer; padding: 10px 4px; min-height: 44px; font-size: .85rem; }
