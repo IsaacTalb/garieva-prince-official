@@ -176,3 +176,54 @@ test("a gallery operator can edit just the garment view, but not invent a side",
     assert.equal(mediaMutation.safeParse({ ...value, garment_view }).success, false);
   }
 });
+
+test("private gallery previews accept only exact product-bound current and legacy keys", async () => {
+  const { privateGalleryObjectKey } = await import("../src/lib/admin/product-gallery-validation");
+  const id = crypto.randomUUID();
+  assert.equal(privateGalleryObjectKey("coat", id, "image/webp", `cms-product-private/coat/${id}.webp`)?.media, "image");
+  assert.equal(privateGalleryObjectKey("coat", id, "image/jpeg", `product-staging/coat/${id}`)?.media, "image");
+  for (const [type, key] of [
+    ["image/jpeg", `product-staging/another/${id}`],
+    ["image/jpeg", `product-staging/coat/${id}/copy`],
+    ["video/mp4", `product-staging/coat/${id}`],
+    ["image/webp", `cms-product-private/coat/${id}.png`],
+    ["image/webp", `product/coat/${id}.webp`],
+  ]) assert.equal(privateGalleryObjectKey("coat", id, type, key), null);
+});
+
+test("legacy private upload recovery excludes unrelated, incomplete, attached and removed records", async () => {
+  const { listRestorableProductDrafts } = await import("../src/lib/admin/product-gallery-queries");
+  const SQL = await initializeSqlJs();
+  const connection = new SQL.Database();
+  try {
+    for (const name of readdirSync("cloudflare/migrations").filter(name => name.endsWith(".sql")).sort()) {
+      connection.exec(readFileSync(`cloudflare/migrations/${name}`, "utf8"));
+    }
+    connection.exec(`
+      INSERT INTO users (id,email) VALUES ('admin','owner@example.test');
+      INSERT INTO products (id,name,slug,price,is_active) VALUES ('coat','Coat','coat',0,0),('other','Other','other',0,0);
+      INSERT INTO product_media_staging(id,product_id,actor_user_id,object_key,content_type,byte_length,state) VALUES
+        ('ready','coat','admin','product-staging/coat/ready','image/webp',900,'ready'),
+        ('failed','coat','admin','product-staging/coat/failed','image/webp',900,'failed'),
+        ('attached','coat','admin','product-staging/coat/attached','image/webp',900,'ready'),
+        ('published','coat','admin','product-staging/coat/published','image/webp',900,'ready'),
+        ('deleted','coat','admin','product-staging/coat/deleted','image/webp',900,'ready'),
+        ('other','other','admin','product-staging/other/other','image/webp',900,'ready'),
+        ('wrong-key','coat','admin','product-staging/other/wrong-key','image/webp',900,'ready');
+      INSERT INTO product_images(id,product_id,media_type,url) VALUES ('attached','coat','image','/stay-private');
+      INSERT INTO product_media(product_id,object_key) VALUES ('coat','product/coat/published.webp');
+      INSERT INTO admin_activity_log(id,admin_user_id,action,entity_type,entity_id,summary)
+        VALUES ('log','admin','deleted','product_image','deleted','Removed');
+    `);
+    const result = await listRestorableProductDrafts((parts, ...values) => {
+      const statement = connection.prepare(parts.join("?"));
+      try {
+        statement.bind(values as Value[]);
+        const rows = [];
+        while (statement.step()) rows.push(statement.getAsObject());
+        return rows;
+      } finally { statement.free(); }
+    }, "coat");
+    assert.deepEqual(result.map(row => row.id), ["ready"]);
+  } finally { connection.close(); }
+});

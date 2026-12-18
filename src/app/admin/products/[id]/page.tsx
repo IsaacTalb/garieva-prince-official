@@ -4,11 +4,11 @@ import { ProductSizeChartEditor } from "@/components/admin/product-size-chart-ed
 import { getProductSizeChart } from "@/lib/db/d1/product_size_charts";
 import { MediaMetadataEditor } from "@/components/admin/media/media-metadata-editor";
 import { ProductGalleryManager } from "@/components/admin/media/product-gallery-manager";
-import { R2MediaLibrary } from "@/components/admin/media/r2-media-library";
 import { notFound } from "next/navigation";
 import { CatalogRemoveButton } from "@/components/admin/catalog-remove-button";
 import { CatalogEditor } from "@/components/admin/catalog-editor";
 import { requireAdminPage } from "@/lib/auth/session";
+import { listRestorableProductDrafts } from "@/lib/admin/product-gallery-queries";
 import { getDatabase } from "@/lib/db/d1/client";
 import { ProductComposer } from "@/components/admin/product-composer";
 import styles from "@/components/admin/product-composer.module.css";
@@ -27,9 +27,10 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     </section>
   </>;
   const media = await db`SELECT id, alt_text, position FROM product_media WHERE product_id=${id} ORDER BY COALESCE(position,0),id`;
-  const colorways = (await db`SELECT DISTINCT color_name FROM product_variants
-    WHERE product_id=${id} AND is_active=1 AND color_name IS NOT NULL AND TRIM(color_name) <> '' ORDER BY color_name`
-  ).map((row) => String(row.color_name));
+  const colorRows = await db`SELECT TRIM(color_name) AS name, MAX(is_active) AS active FROM product_variants
+    WHERE product_id=${id} AND color_name IS NOT NULL AND TRIM(color_name) <> '' GROUP BY TRIM(color_name) ORDER BY name`;
+  const colorways = colorRows.map(row => String(row.name));
+  const activeColorways = colorRows.filter(row => Number(row.active) === 1).map(row => String(row.name));
   const variants = await db`SELECT id, product_id, size, color_name, color_hex, stock, price, is_active
     FROM product_variants WHERE product_id = ${id}
     ORDER BY color_name COLLATE NOCASE, size COLLATE NOCASE, id LIMIT 101`;
@@ -53,12 +54,17 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     const index = sizes.indexOf(String(size).toUpperCase());
     return index < 0 ? sizes.length : index;
   };
-  const [gallery] = await db`SELECT count(*) AS total FROM product_images WHERE product_id=${id}`;
+  const [[gallery], savedDrafts] = await Promise.all([
+    db`SELECT count(*) AS total FROM product_images WHERE product_id=${id}`,
+    listRestorableProductDrafts(db, id),
+  ]);
+  const restorable = savedDrafts.map(row => ({ id: String(row.id), createdAt: String(row.created_at) }));
   return (
     <>
       <PageIntro eyebrow="Products" title={String(record.name)}>
         <p>{active ? "Visible" : "Hidden"} · {Number(record.price).toLocaleString("en-US")} MMK
           {active && <> · <Link className="text-link" href={`/products/${encodeURIComponent(String(record.slug))}`}>View in shop</Link></>}</p>
+        <Link href="#product-gallery" className="text-link">Manage photos &amp; video ({Number(gallery.total) + restorable.length})</Link>
       </PageIntro>
       <section className={`page-content admin-product-editor ${styles.editor}`}>
         <section className={styles.sizes} id="sizes" aria-label="Size and color availability">
@@ -101,13 +107,12 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
           <summary>Product details, base price &amp; visibility</summary>
           <CatalogEditor action="product" record={record} open />
         </details>
-        <ProductGalleryManager key={String(gallery.total)} productId={id} colorways={colorways} productActive={active} />
+        <ProductGalleryManager key={String(gallery.total)} productId={id} colorways={colorways} activeColorways={activeColorways} productActive={active} restorable={restorable} />
         <details className={styles.disclosure}><summary>Size chart · measurements</summary>
           <ProductSizeChartEditor productId={id} chart={sizeChart} />
         </details>
         <details className={styles.disclosure}>
           <summary>Legacy product media tools</summary>
-          <R2MediaLibrary productId={id} />
           <MediaMetadataEditor productId={id} rows={media.map(row => ({
             id: Number(row.id), alt: String(row.alt_text ?? ""), position: Number(row.position ?? 0),
           }))} />

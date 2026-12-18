@@ -58,3 +58,18 @@ export async function registerPublishedProductImageWith(db: ProductGalleryDataba
   `;
   return row ?? null;
 }
+
+// The old private staging form saved bytes without creating a gallery row.
+export async function listRestorableProductDrafts(db: ProductGalleryDatabase, productId: string) {
+  return await db`
+    SELECT stage.id, stage.content_type, stage.byte_length, stage.created_at FROM product_media_staging stage
+    WHERE stage.product_id=${productId} AND stage.state='ready'
+      AND stage.object_key='product-staging/' || stage.product_id || '/' || stage.id
+      AND stage.content_type IN ('image/jpeg','image/png','image/webp')
+      AND NOT EXISTS (SELECT 1 FROM product_images WHERE product_id=stage.product_id AND id=stage.id)
+      AND NOT EXISTS (SELECT 1 FROM product_media WHERE product_id=stage.product_id
+        AND object_key='product/' || stage.product_id || '/' || stage.id || '.webp')
+      AND NOT EXISTS (SELECT 1 FROM admin_activity_log WHERE entity_type='product_image' AND entity_id=stage.id AND action='deleted')
+    ORDER BY stage.created_at, stage.id LIMIT 20
+  `;
+}

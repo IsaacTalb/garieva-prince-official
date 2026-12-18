@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getPublicProductFile, headPublicProductFile } from "@/lib/r2/product-media-bucket";
 import { publishedProductKey, resolveMediaRange } from "@/lib/r2/public-product-assets";
 import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
+import { privateGalleryObjectKey } from "@/lib/admin/product-gallery-validation";
 import { authorizeMedia, isAssetMime, MediaError, mediaFailure, previewPath } from "../../support";
 
 type Context = { params: Promise<{ productId: string; imageId: string }> };
@@ -12,8 +13,10 @@ export async function GET(request: Request, { params }: Context) {
     const { productId, imageId } = await params;
     const { db } = await authorizeMedia(productId);
     if (!z.uuid().safeParse(imageId).success) throw new MediaError("Invalid gallery asset.", 400);
-    const [image] = await db`SELECT url FROM product_images WHERE id=${imageId} AND product_id=${productId}`;
-    const published = typeof image?.url === "string" ? publishedProductKey(image.url, process.env.R2_PUBLIC_BASE_URL, productId) : null;
+    const [image] = await db`SELECT url, thumbnail_url FROM product_images WHERE id=${imageId} AND product_id=${productId}`;
+    const poster = new URL(request.url).searchParams.get("poster") === "1";
+    const asset = poster ? image?.thumbnail_url : image?.url;
+    const published = typeof asset === "string" ? publishedProductKey(asset, process.env.R2_PUBLIC_BASE_URL, productId) : null;
     if (published) {
       const rangeHeader = request.headers.get("range");
       const head = rangeHeader ? await headPublicProductFile(published) : null;
@@ -32,14 +35,14 @@ export async function GET(request: Request, { params }: Context) {
       if (range) headers.set("Content-Range", `bytes ${range.offset}-${range.offset + range.length - 1}/${head?.size}`);
       return new Response(file.body, { headers, status: range ? 206 : 200 });
     }
+    if (poster) throw new MediaError("Media poster is not available.", 404);
     const [record] = await db`
       SELECT stage.object_key, stage.content_type FROM product_media_staging stage
       JOIN product_images image ON image.id = stage.id AND image.product_id = stage.product_id
       WHERE stage.product_id = ${productId} AND stage.id = ${imageId} AND stage.state = 'ready'
         AND image.url = ${previewPath(productId, imageId)}
     `;
-    if (!record || !String(record.object_key).startsWith(`cms-product-private/${productId}/${imageId}.`)
-      || !isAssetMime(record.content_type)) throw new MediaError("Private preview not found.", 404);
+    if (!record || !privateGalleryObjectKey(productId, imageId, record.content_type, String(record.object_key))) throw new MediaError("Private preview not found.", 404);
     const requestedRange = request.headers.get("range");
     const range = requestedRange && /^bytes=(?:\d{1,10}-\d{0,10}|-\d{1,10})$/.test(requestedRange) ? requestedRange : undefined;
     let object;

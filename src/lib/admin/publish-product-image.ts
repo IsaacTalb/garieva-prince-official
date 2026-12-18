@@ -4,7 +4,7 @@ import { getDatabase } from "@/lib/db/d1/client";
 import { getProductImageById } from "@/lib/db/d1/product_images";
 import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
 import { publishedProductKey } from "@/lib/r2/public-product-assets";
-import { isAssetMime, limitedBytes, maxProductAssetBytes, MediaError, previewPath } from "./product-gallery-validation";
+import { isAssetMime, limitedBytes, maxProductAssetBytes, MediaError, previewPath, privateGalleryObjectKey } from "./product-gallery-validation";
 import { prepareProductMedia } from "./prepare-product-media";
 
 export async function publishProductImageDraft(productId: string, imageId: string, actorId: string, productName: string) {
@@ -18,13 +18,11 @@ export async function publishProductImageDraft(productId: string, imageId: strin
   `;
   if (!record) throw new MediaError("Private gallery file not found.", 404);
   if (publishedProductKey(record.url, process.env.R2_PUBLIC_BASE_URL, productId)) return getProductImageById(productId, imageId);
-  const formats = { "image/jpeg": ["jpg", "image"], "image/png": ["png", "image"], "image/webp": ["webp", "image"],
-    "image/gif": ["gif", "gif"], "video/mp4": ["mp4", "video"], "video/webm": ["webm", "video"] } as const;
   const mime = typeof record.content_type === "string" ? record.content_type : undefined;
   if (!isAssetMime(mime)) throw new MediaError("This private file format is not supported.", 415);
-  const [extension, type] = formats[mime];
-  const originalKey = `cms-product-private/${productId}/${imageId}.${extension}`;
-  if (record.url !== draft || record.object_key !== originalKey || record.media_type !== type) {
+  const originalKey = String(record.object_key);
+  const asset = privateGalleryObjectKey(productId, imageId, mime, originalKey);
+  if (record.url !== draft || !asset || record.media_type !== asset.media) {
     throw new MediaError("Private gallery file not found.", 404);
   }
 

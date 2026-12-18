@@ -104,9 +104,7 @@ export function ProductComposer({ products, existing = [], productActive }: Prop
     }));
     if (!saved) {
       let issue = "";
-      if (!create && uploads.length > 0 && !visible)
-        issue = "Make the new sizes visible before attaching color photos, or add the photos later in the gallery.";
-      else if (groups.some(group => !group.color && (group.colorHex || groups.length > 1 || existing.some(item => item.name))))
+      if (groups.some(group => !group.color && (group.colorHex || groups.length > 1 || existing.some(item => item.name))))
         issue = "Name each color so its sizes and photos stay together.";
       else if (new Set(groups.map(group => fold(group.color))).size !== groups.length)
         issue = "Use one row per color and add its sizes together.";
@@ -153,10 +151,10 @@ export function ProductComposer({ products, existing = [], productActive }: Prop
         if (result.failed || result.needsReview) review = true;
       }
       if (review) {
-        setError(notifyAdminError("Sizes saved. Check the gallery for unconfirmed uploads. Retry only failed files."));
+        setError(notifyAdminError("Product details saved. Check the status beside each file. Retry only files marked failed; look for any unconfirmed files in the gallery first."));
         return;
       }
-      if (create || productActive === undefined) router.push(`/admin/products/${encodeURIComponent(productId)}`);
+      if (create || productActive === undefined) router.push(`/admin/products/${encodeURIComponent(productId)}${uploads.length ? "#product-gallery" : ""}`);
       else {
         setColors([emptyColor("first")]);
         setSaved("");
@@ -194,11 +192,11 @@ export function ProductComposer({ products, existing = [], productActive }: Prop
           {create ? "Visible in shop" : "Show these sizes in shop"}</label>
         {uploads.length > 0 && (publicFiles
           ? <label className={styles.check}><input type="checkbox" checked={publish} onChange={e => setPublish(e.target.checked)} /> Publish selected files</label>
-          : <p>{!create && !visible ? "Show the new sizes to attach these files." : "Hidden products save files privately. Publish them later in the gallery."}</p>)}
+          : <p>These files will be saved privately under Photos &amp; video. Make the product and its sizes visible before publishing them.</p>)}
       </>}
       {error && <p role="alert">{error}</p>}
       <div className={styles.footer}>
-        {saved && <Link className="text-link" href={`/admin/products/${encodeURIComponent(saved)}`}>Open saved product</Link>}
+        {saved && <Link className="text-link" href={`/admin/products/${encodeURIComponent(saved)}#product-gallery`}>Open saved gallery</Link>}
         <button type="submit" className="primary-link" disabled={!!saved && !uploads.some(file => file.status === "failed")}>
           {busy ? "Saving…" : saved ? "Retry failed uploads" : create ? "Create product" : "Save sizes"}</button>
       </div>

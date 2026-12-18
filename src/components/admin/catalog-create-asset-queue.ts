@@ -36,7 +36,7 @@ export async function stageCreatedCatalogAsset({ action, table, id, file, quiet 
     .catch(() => { throw new UnconfirmedUploadError("Upload could not be confirmed. Check the gallery before adding this file again."); });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.success !== true) {
-    if (!result || response.status >= 500) throw new UnconfirmedUploadError(
+    if (!result || (response.status >= 500 && result.data?.canRetry !== true)) throw new UnconfirmedUploadError(
       typeof result?.message === "string" ? result.message : "Upload could not be confirmed. Check the gallery before adding this file again.");
     throw new Error(typeof result?.message === "string" ? result.message : "Private upload failed.");
   }

@@ -52,6 +52,23 @@ Migration `0015_retire_resale_listings.sql` withdraws listings that have no
 unresolved sale or ready payout. It restores transfer eligibility and records
 an audit event for the affected garments with a current owner.
 
+## Hidden product photos and video
+
+Open **Products → Manage → Photos & video**. Files saved privately should
+preview here even when the product is hidden. If **Saved uploads not yet in
+this gallery** appears, choose the colorway if needed and select
+**Restore to gallery**. This links the saved original; it does not upload it
+again or make it public.
+
+When ready, make the product and the applicable sizes visible, then choose
+**Publish drafts**. The private preview and public storefront copy are separate.
+An unavailable preview does not mean the gallery entry was deleted. If the
+upload says it was not saved, check the Worker's private R2 configuration
+before retrying: `R2_PRIVATE_BUCKET_NAME`, `R2_ACCOUNT_ID`,
+`R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`. Do not use the public
+storefront bucket for private drafts. Older uploads can only be restored if
+the original file was saved and remains accessible.
+
 ## Before production rollout
 
 - Check the deployed Worker's `DB` binding and its migration ledger using the

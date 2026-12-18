@@ -15,15 +15,23 @@ type PublishedAsset = { name: string; url: string; type: "image" | "gif" | "vide
 
 type Payload = { success: boolean; message: string; data: unknown };
 
-type Props = { productId: string; colorways: string[]; productActive: boolean };
+type SavedUpload = { id: string; createdAt: string };
+type Props = { productId: string; colorways: string[]; activeColorways: string[]; productActive: boolean; restorable: SavedUpload[] };
 
-export function ProductGalleryManager({ productId, colorways, productActive }: Props) {
+export function ProductGalleryManager({ productId, colorways, activeColorways, productActive, restorable }: Props) {
   const heading = useId();
   const dialogHeading = useId();
   const colorOptions = [...new Map(colorways.filter((color) => color.trim())
     .map((color) => [color.trim().toLowerCase(), color.trim()])).values()];
   const requiresColor = colorOptions.length > 1;
   const savedColor = (color: string | null) => colorOptions.find((name) => name.toLowerCase() === color?.trim().toLowerCase()) ?? "";
+  const activeColors = new Set(activeColorways.map(name => name.toLowerCase()));
+  const canPublishColor = (color: string | null) => color?.trim()
+    ? activeColors.has(color.trim().toLowerCase()) : activeColors.size <= 1;
+  const [restored, setRestored] = useState<string[]>([]);
+  const [restoreColors, setRestoreColors] = useState<Record<string, string>>({});
+  const [unavailable, setUnavailable] = useState<Record<string, boolean>>({});
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [uploadColor, setUploadColor] = useState(() => colorOptions.length === 1 ? colorOptions[0] : "");
   const [uploads, setUploads] = useState<ProductUpload[]>([]);
   const [publishSelected, setPublishSelected] = useState(true);
@@ -78,6 +86,8 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
       const payload = await responsePayload(await fetch(api, { cache: "no-store" }));
       setRows(payload.data as ProductImage[]);
       setError("");
+      setUnavailable({});
+      setPreviewAttempt(value => value + 1);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Gallery unavailable."); }
   }
 
@@ -104,18 +114,29 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
     if (busy || (requiresColor && !savedColor(uploadColor))) return;
     setBusy(true);
     try {
-      const { failed, needsReview } = await runProductUploads(productId, uploads, publishSelected && productActive,
+      const publish = publishSelected && productActive && canPublishColor(uploadColor);
+      const { failed, needsReview } = await runProductUploads(productId, uploads, publish,
         (key, status, message) => setUploads((entries) => entries.map((entry) =>
           entry.key === key ? { ...entry, status, message } : entry)), savedColor(uploadColor));
       await refresh();
-      if (!failed && !needsReview) toast.success(publishSelected && productActive ? "Media uploaded and attached to the storefront." : "Files saved as private drafts.");
+      if (!failed && !needsReview) toast.success(publish ? "Media uploaded and attached to the storefront." : "Files saved as private drafts.");
       else toast.error("Some files weren’t attached. Check the message beside each file.");
     } finally { setBusy(false); }
   }
 
   const privateRows = rows?.filter((row) => row.url.startsWith("/api/admin/")) ?? [];
   const publicRows = rows?.filter((row) => !row.url.startsWith("/api/admin/")) ?? [];
-  const publishableDrafts = privateRows.filter((row) => !requiresColor || savedColor(row.color_variant));
+  const publishableDrafts = privateRows.filter((row) => canPublishColor(row.color_variant));
+  const recoverable = restorable.filter(row => !restored.includes(row.id) && !rows?.some(image => image.id === row.id));
+  const publishUpload = publishSelected && productActive && canPublishColor(uploadColor);
+
+  async function restoreDraft(id: string) {
+    const color = restoreColors[id] ?? (colorOptions.length === 1 ? colorOptions[0] : "");
+    if (requiresColor && !color) return;
+    if (await update({ action: "restore_draft", id, color_variant: color || null })) {
+      setRestored(ids => [...ids, id]);
+    }
+  }
 
   async function publishExistingDrafts() {
     if (busy || !publishableDrafts.length) return;
@@ -164,7 +185,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
   }
 
   return (
-    <section className={styles.manager} aria-labelledby={heading} aria-busy={busy}>
+    <section className={styles.manager} id="product-gallery" aria-labelledby={heading} aria-busy={busy}>
       <header className={styles.heading}>
         <div>
           <h2 id={heading}>Photos &amp; video</h2>
@@ -175,8 +196,11 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
       {!error && rows === null && <p role="status">Loading gallery assets…</p>}
       {rows && !error && (
         <div className={styles.publication} aria-label="Gallery visibility">
-          <p role="status"><strong>{publicRows.length} public</strong> · {privateRows.length} private {privateRows.length === 1 ? "draft" : "drafts"}</p>
-          {publishableDrafts.length > 0 && <>
+          <p role="status"><strong>{publicRows.length} published</strong> · {privateRows.length} private {privateRows.length === 1 ? "draft" : "drafts"}</p>
+          {!productActive && <p>This product is hidden from the shop. Saved files can still be viewed here. Make the product visible before publishing drafts.</p>}
+          {privateRows.length > 0 && productActive && publishableDrafts.length < privateRows.length &&
+            <p>Some drafts need a visible colorway. Edit their color here, or enable a size under Colors &amp; sizes.</p>}
+          {publishableDrafts.length > 0 && productActive && <>
             <p>Publish existing drafts without uploading them again.</p>
             <button type="button" className={styles.publishExisting} disabled={busy || !productActive} onClick={() => void publishExistingDrafts()}>
               {busy ? "Working…" : `Publish ${publishableDrafts.length} ${publishableDrafts.length === 1 ? "draft" : "drafts"}`}
@@ -184,6 +208,22 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
           </>}
         </div>
       )}
+      {recoverable.length > 0 && <div className={styles.publication}>
+        <h3>Saved uploads not yet in this gallery</h3>
+        <p>Restore these older private uploads without selecting a file again. They stay private.</p>
+        {recoverable.map((row, index) => <div key={row.id} className={styles.controls}>
+          <span>Saved photo {index + 1} · {row.createdAt.slice(0, 10)}</span>
+          {requiresColor && <select aria-label={`Color for saved photo ${index + 1}`} value={restoreColors[row.id] ?? ""}
+            disabled={busy} onChange={event => setRestoreColors(colors => ({ ...colors, [row.id]: event.target.value }))}>
+            <option value="">Choose a colorway</option>
+            {colorOptions.map(color => <option key={color}>{color}</option>)}
+          </select>}
+          <button type="button" disabled={busy || !rows || (requiresColor && !restoreColors[row.id])}
+            onClick={() => void restoreDraft(row.id)}>Restore to gallery</button>
+        </div>)}
+      </div>}
+      <details className={styles.uploadPanel} open={rows?.length === 0 && recoverable.length === 0 || undefined}>
+        <summary>Add photos or video</summary>
       {colorOptions.length > 0 && <label>
         Upload color
         <select value={savedColor(uploadColor)} disabled={busy || !rows} required={requiresColor}
@@ -194,19 +234,20 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
       </label>}
       {requiresColor && <p>All selected files will appear under this color only.</p>}
       <ProductUploadField entries={uploads} onChange={setUploads} disabled={busy || !rows} />
-      {!productActive && <p>This product is hidden. Upload drafts now or make the product visible to publish.</p>}
+      {productActive && uploadColor && !canPublishColor(uploadColor) && <p>This color has no visible sizes. Its uploads are saved as drafts.</p>}
       <label>
-        <input type="checkbox" checked={publishSelected && productActive} disabled={busy || !rows || !productActive}
+        <input type="checkbox" checked={publishUpload} disabled={busy || !rows || !productActive || !canPublishColor(uploadColor)}
           onChange={(event) => setPublishSelected(event.currentTarget.checked)} /> Show these files on the storefront
       </label>
       <div className={styles.controls}>
         <button type="button" disabled={busy || !rows || (requiresColor && !savedColor(uploadColor)) || !uploads.some(({ status }) => status === "queued" || status === "failed")}
-          onClick={() => void uploadBatch()}>{publishSelected && productActive ? "Upload to storefront" : "Upload private drafts"}</button>
+          onClick={() => void uploadBatch()}>{publishUpload ? "Upload to storefront" : "Upload private drafts"}</button>
         {uploads.length > 0 && <button type="button" disabled={busy}
           onClick={() => setUploads((entries) => entries.filter(({ status }) => status === "queued" || status === "failed"))}>Clear processed files</button>}
       </div>
+      </details>
       {rows?.some((row) => row.is_primary && row.url.startsWith("/api/admin/")) && <p className={styles.feedback}>Your primary asset is private. Choose a published asset as primary to set the storefront cover.</p>}
-      {rows?.length === 0 && !error && <p className={styles.feedback}>No gallery assets yet.</p>}
+      {rows?.length === 0 && !error && recoverable.length === 0 && <p className={styles.feedback}>No saved gallery files for this product.</p>}
       {rows?.some((row) => row.media_type === "image") && <p>Set Front and Back once per color. Switch a photo to Detail before replacing its view.</p>}
       {!!rows?.length && <ol className={styles.list}>{rows.map((row, index) => (
         <li key={row.id} className={styles.card}
@@ -217,11 +258,18 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
             void reorder(rows.findIndex((candidate) => candidate.id === dragId), index);
           }}
         >
-          <div className={styles.preview}>
-            {row.media_type === "video" ? (row.thumbnail_url ? <img src={row.thumbnail_url} alt={row.alt_text ?? ""} loading="lazy" />
-              : <video src={row.url.startsWith("/media/product-assets/") ? `${api}/${row.id}/file` : row.url} controls preload="metadata" aria-label={row.alt_text ?? "Product video preview"} />)
-              : <img src={row.url.startsWith("/media/product-assets/") ? `${api}/${row.id}/file` : row.url} alt={row.alt_text ?? ""} loading="lazy" />}
+          <div className={styles.preview} key={`${row.id}:${row.url}:${previewAttempt}`}>
+            {unavailable[row.id] ? <span role="status">Preview unavailable. The gallery entry is still saved.</span> :
+              row.media_type === "video" && !row.thumbnail_url
+                ? <video src={row.url.startsWith("/media/product-assets/") ? `${api}/${row.id}/file` : row.url} controls preload="metadata"
+                  onError={() => setUnavailable(current => ({ ...current, [row.id]: true }))}
+                  aria-label={row.alt_text ?? "Product video preview"} />
+                : <img src={row.media_type === "video" && row.thumbnail_url ? (row.thumbnail_url.startsWith("/media/product-assets/") ? `${api}/${row.id}/file?poster=1` : row.thumbnail_url)
+                  : row.url.startsWith("/media/product-assets/") ? `${api}/${row.id}/file` : row.url}
+                  alt={row.alt_text ?? `Product ${row.media_type} preview`} loading="lazy"
+                  onError={() => setUnavailable(current => ({ ...current, [row.id]: true }))} />}
           </div>
+          {unavailable[row.id] && <button type="button" onClick={() => void refresh()}>Retry previews</button>}
           <div className={styles.meta}>
             <span>{row.media_type === "video" ? <Film size={14} aria-hidden="true" /> : <ImageIcon size={14} aria-hidden="true" />} {row.media_type}</span>
             <span>{row.url.startsWith("/api/admin/") ? "Private draft" : "Published asset"}</span>
@@ -253,7 +301,7 @@ export function ProductGalleryManager({ productId, colorways, productActive }: P
             <button type="button" disabled={busy || index === rows.length - 1} aria-label={`Move asset ${index + 1} down`} onClick={() => void reorder(index, index + 1)}><ArrowDown size={15} /></button>
             <span draggable={!busy} onDragStart={(event) => { setDragId(row.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", row.id); }} onDragEnd={() => setDragId(null)} className={styles.grip} aria-hidden="true">Drag</span>
             {row.url.startsWith("/api/admin/") &&
-              <button type="button" disabled={busy || !productActive || (requiresColor && !savedColor(row.color_variant))} onClick={() => void update({ action: "publish_draft", id: row.id })}>Publish to storefront</button>}
+              <button type="button" disabled={busy || !productActive || !canPublishColor(row.color_variant)} onClick={() => void update({ action: "publish_draft", id: row.id })}>Publish to storefront</button>}
             <button type="button" disabled={busy || row.is_primary} onClick={() => void update({ action: "primary", id: row.id })}>Set primary</button>
             <button type="button" disabled={busy} onClick={() => setPanel({ kind: "edit", row })}>Edit</button>
             <button type="button" disabled={busy} onClick={() => setPanel({ kind: "delete", row })}>Remove</button>

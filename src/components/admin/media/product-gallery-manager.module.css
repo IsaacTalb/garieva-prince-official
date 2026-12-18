@@ -57,3 +57,10 @@
 @media (forced-colors: active) {
   .manager .viewPicker button[aria-pressed="true"] { border: 2px solid Highlight; }
 }
+
+.manager { scroll-margin-top: 85px; }
+.uploadPanel { border: 1px solid #e7e7eb; border-radius: 16px; padding: 0 .75rem; }
+.uploadPanel summary { cursor: pointer; padding-block: .8rem; font-weight: 650; }
+.uploadPanel > :not(summary) { margin-block: .55rem; }
+.uploadPanel > label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.preview span { padding: .8rem; text-align: center; }

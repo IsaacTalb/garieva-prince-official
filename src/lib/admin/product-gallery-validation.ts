@@ -12,6 +12,7 @@ export const assetMetadata = z.strictObject({
 export const mediaMutation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("register"), url: productImageUrlSchema, media_type: productImageMediaTypeSchema, ...assetMetadata.shape }),
   z.strictObject({ action: z.literal("publish_draft"), id: z.uuid() }),
+  z.strictObject({ action: z.literal("restore_draft"), id: z.uuid(), color_variant: assetMetadata.shape.color_variant }),
   z.strictObject({ action: z.literal("metadata"), id: z.uuid(), ...assetMetadata.shape }).refine(
     ({ alt_text, color_variant, thumbnail_url, garment_view }) => [alt_text, color_variant, thumbnail_url, garment_view].some((value) => value !== undefined),
   ),
@@ -104,7 +105,7 @@ export function canonicalPublicUrl(url: string, configuredBase: string, productI
 }
 
 
-/** Resolve only active color names already loaded for this product. */
+/** Resolve a color name already loaded for this product. The caller scopes it to draft or public use. */
 export function resolveGalleryColor(colors: string[], input: string | null | undefined): string | null {
   const names = new Map<string, string>();
   for (const color of colors) {
@@ -119,4 +120,13 @@ export function resolveGalleryColor(colors: string[], input: string | null | und
   const canonical = requested.length <= 100 ? names.get(requested.toLowerCase()) : undefined;
   if (!canonical) throw new MediaError("Choose a colorway that belongs to this product.", 400);
   return canonical;
+}
+
+/** Only exact, product-scoped keys from our two private upload flows may be previewed. */
+export function privateGalleryObjectKey(productId: string, id: string, mime: string, key: string) {
+  if (!productIdSchema.safeParse(productId).success || !z.uuid().safeParse(id).success || !isAssetMime(mime)) return null;
+  const asset = typeForMime[mime];
+  if (key === `cms-product-private/${productId}/${id}.${asset.extension}`) return asset;
+  if (asset.media === "image" && key === `product-staging/${productId}/${id}`) return asset;
+  return null;
 }

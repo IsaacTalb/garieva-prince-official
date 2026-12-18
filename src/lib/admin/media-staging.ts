@@ -1,4 +1,5 @@
 import "server-only";
+import { browserFacingRequestOrigin, isCrossOriginWrite } from "@/lib/auth/request-origin";
 import { z } from "zod";
 export const MAX_STAGE_BYTES = 5 * 1024 * 1024;
 const inputSchema = z.object({ productId: z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/), contentType: z.enum(["image/jpeg", "image/png", "image/webp"]) });
@@ -11,8 +12,7 @@ export type StageDependencies = {
 export async function stageProductImage(request: Request, deps: StageDependencies) {
  const actor = await deps.authorize();
  const url = new URL(request.url);
- const origin = request.headers.get("origin");
- if ((origin && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site") return Response.json({ error: "Cross-origin request denied" }, { status: 403 });
+ if (isCrossOriginWrite(request.method, request.headers, browserFacingRequestOrigin(request.url, request.headers))) return Response.json({ error: "Cross-origin request denied" }, { status: 403 });
  const parsed = inputSchema.safeParse({ productId: url.searchParams.get("productId"), contentType: request.headers.get("content-type") });
  if (!parsed.success || !request.body) return Response.json({ error: "Use a product ID and JPEG, PNG or WebP image" }, { status: 400 });
  const declared = Number(request.headers.get("content-length"));

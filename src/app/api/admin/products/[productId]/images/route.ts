@@ -1,8 +1,10 @@
-import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import {
   deleteProductImage, getProductImageById, getProductImages, registerPublishedProductImage, reorderProductImages,
   setPrimaryProductImage, updateProductImage,
 } from "@/lib/db/d1/product_images";
+import { ConfigurationError } from "@/lib/config";
+import { listRestorableProductDrafts } from "@/lib/admin/product-gallery-queries";
 import { resolveGalleryColor } from "@/lib/admin/product-gallery-validation";
 import { prepareProductMedia } from "@/lib/admin/prepare-product-media";
 import { headPublicProductFile, listPublicProductFiles } from "@/lib/r2/product-media-bucket";
@@ -21,7 +23,8 @@ export async function GET(request: Request, { params }: RouteContext) {
   try {
     const { productId } = await params;
     await authorizeMedia(productId);
-    if (new URL(request.url).searchParams.get("published") === "1") {
+    const query = new URL(request.url).searchParams;
+    if (query.get("published") === "1") {
       const prefixes = [`product/${productId}/`, `garieva-prince/media/products/${productId}/`];
       let results;
       try { results = await Promise.all(prefixes.map(listPublicProductFiles)); }
@@ -64,9 +67,9 @@ export async function POST(request: Request, { params }: RouteContext) {
   try {
     const { productId } = await params;
     const { actorId, name, db, isActive } = await authorizeMedia(productId, request);
-    async function validateColor(value: string | null | undefined) {
+    async function validateColor(value: string | null | undefined, publicOnly: boolean) {
       const options = await db`SELECT DISTINCT color_name FROM product_variants
-        WHERE product_id = ${productId} AND is_active = 1 AND color_name IS NOT NULL ORDER BY color_name`;
+        WHERE product_id = ${productId} AND (${!publicOnly ? 1 : 0}=1 OR is_active=1) AND color_name IS NOT NULL ORDER BY color_name`;
       return resolveGalleryColor(options.map(({ color_name }) => String(color_name)), value);
     }
     const contentType = request.headers.get("content-type");
@@ -77,17 +80,41 @@ export async function POST(request: Request, { params }: RouteContext) {
       const parsed = mediaMutation.safeParse(input);
       if (!parsed.success) throw new MediaError("Review the submitted gallery fields.", 400);
       const value = parsed.data;
+      if (value.action === "restore_draft") {
+        const candidate = (await listRestorableProductDrafts(db, productId)).find(({ id }) => id === value.id);
+        if (!candidate) throw new MediaError("No saved draft found for this product, or it is already in the gallery.", 404);
+        const color = await validateColor(value.color_variant, false);
+        const key = `product-staging/${productId}/${value.id}`;
+        try {
+          const object = await getR2().send(new HeadObjectCommand({ Bucket: getPrivateR2BucketName(), Key: key }));
+          if (object.ContentType !== candidate.content_type || !object.ContentLength || object.ContentLength !== Number(candidate.byte_length) || object.ContentLength > maxProductAssetBytes) throw new Error();
+        } catch { throw new MediaError("The saved draft could not be read from private storage. Nothing was changed.", 503); }
+        const [attached] = await db.batch([
+          { query: `INSERT INTO product_images (id,product_id,media_type,url,color_variant,sort_order)
+            SELECT id,product_id,'image',?,?,(SELECT COALESCE(MAX(sort_order),-1)+1 FROM product_images WHERE product_id=?)
+            FROM product_media_staging WHERE id=? AND product_id=? AND state='ready' AND object_key=?
+              AND (SELECT COUNT(*) FROM product_images WHERE product_id=?) < 100
+              AND NOT EXISTS (SELECT 1 FROM admin_activity_log WHERE entity_type='product_image' AND entity_id=? AND action='deleted')
+            ON CONFLICT(id) DO NOTHING`,
+            params: [previewPath(productId, value.id), color, productId, value.id, productId, key, productId, value.id] },
+          { query: `INSERT INTO admin_activity_log (id,admin_user_id,action,entity_type,entity_id,summary)
+            SELECT ?,?,'created','product_image',?,? WHERE changes()=1`,
+            params: [crypto.randomUUID(), actorId, value.id, `Restored a private upload for ${name}`.slice(0, 500)] },
+        ]);
+        if (attached !== 1) throw new MediaError("Gallery is full or the draft is already attached. Refresh and try again.", 409);
+        return mediaResponse(true, "Saved upload restored as a private draft.", await getProductImages(productId));
+      }
       if (value.action === "publish_draft") {
         if (!isActive) throw new MediaError("Make this product visible before publishing drafts.", 409);
         const draft = await getProductImageById(productId, value.id);
         if (!draft) throw new MediaError("Gallery asset not found.", 404);
-        await validateColor(draft.color_variant);
+        await validateColor(draft.color_variant, true);
         const image = await publishProductImageDraft(productId, value.id, actorId, name);
         return mediaResponse(true, "Media published. It is visible when the product is live.", image);
       }
       if (value.action === "register") {
         if (value.garment_view && value.media_type !== "image") throw new MediaError("Choose a still photo for a garment view.", 400);
-        const color = await validateColor(value.color_variant);
+        const color = await validateColor(value.color_variant, true);
         const url = await inspectPublicAsset(productId, value.url, value.media_type);
         const thumbnail = value.thumbnail_url ? await inspectPublicAsset(productId, value.thumbnail_url, "image") : null;
         const image = await registerPublishedProductImage({
@@ -99,13 +126,14 @@ export async function POST(request: Request, { params }: RouteContext) {
         return mediaResponse(true, logged ? "Published asset attached." : "Asset attached. Activity logging failed.", image, 201);
       }
       if (value.action === "metadata") {
+        const asset = await getProductImageById(productId, value.id);
+        if (!asset) throw new MediaError("Gallery asset not found.", 404);
+        const publicOnly = asset.url !== previewPath(productId, value.id);
         if (value.garment_view) {
-          const asset = await getProductImageById(productId, value.id);
-          if (!asset) throw new MediaError("Gallery asset not found.", 404);
           if (asset.media_type !== "image") throw new MediaError("Choose a still photo for a garment view.", 400);
-          if (value.color_variant === undefined) await validateColor(asset.color_variant);
+          if (value.color_variant === undefined) await validateColor(asset.color_variant, publicOnly);
         }
-        const color = value.color_variant === undefined ? undefined : await validateColor(value.color_variant);
+        const color = value.color_variant === undefined ? undefined : await validateColor(value.color_variant, publicOnly);
         const thumbnail = value.thumbnail_url ? await inspectPublicAsset(productId, value.thumbnail_url, "image") : value.thumbnail_url;
         const image = await updateProductImage(productId, value.id, {
           alt_text: value.alt_text, color_variant: color, thumbnail_url: thumbnail, garment_view: value.garment_view,
@@ -133,12 +161,13 @@ export async function POST(request: Request, { params }: RouteContext) {
 
     if (!isAssetMime(contentType ?? undefined)) throw new MediaError("Choose a JPEG, PNG, WebP, GIF, MP4, or WebM file.", 415);
     const { searchParams } = new URL(request.url);
-    const color = await validateColor(searchParams.get("color"));
+    const publish = searchParams.get("publish") === "1";
+    const color = await validateColor(searchParams.get("color"), publish);
     const bytes = await limitedBytes(request, maxProductAssetBytes);
     const asset = validateAsset(bytes, contentType);
     if (!asset) throw new MediaError("The file header does not match the selected media format.", 400);
     const id = crypto.randomUUID();
-    if (searchParams.get("publish") === "1") {
+    if (publish) {
       if (!isActive) throw new MediaError("Make this product visible or upload as a private draft.", 409);
       const [room] = await db`SELECT 1 WHERE (SELECT COUNT(*) FROM product_images WHERE product_id=${productId}) < 100`;
       if (!room) throw new MediaError("The product gallery is full.", 409);
@@ -159,8 +188,12 @@ export async function POST(request: Request, { params }: RouteContext) {
       return response;
     }
     const objectKey = `cms-product-private/${productId}/${id}.${asset.extension}`;
-    const bucket = getPrivateR2BucketName();
-    const client = getR2();
+    let bucket, client;
+    try { bucket = getPrivateR2BucketName(); client = getR2(); }
+    catch (error) {
+      if (!(error instanceof ConfigurationError)) throw error;
+      return mediaResponse(false, "Private upload storage is not configured. This file was not saved. Ask the owner to check the private media bucket and credentials, then retry here.", { canRetry: true }, 503);
+    }
 
     // Reserve before R2 writes. A distinct prefix keeps these files outside the existing publication contract.
     const [reserved] = await db.batch([{

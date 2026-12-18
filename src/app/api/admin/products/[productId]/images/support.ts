@@ -1,4 +1,5 @@
 import "server-only";
+import { browserFacingRequestOrigin, isCrossOriginWrite } from "@/lib/auth/request-origin";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { createAdminActivityLog } from "@/lib/db/d1/activity_log";
 import { getDatabase } from "@/lib/db/d1/client";
@@ -26,14 +27,13 @@ export function mediaFailure(error: unknown) {
 export async function authorizeMedia(productId: string, request?: Request) {
   const actor = await requireAdmin();
   if (request) {
-    const origin = request.headers.get("origin");
-    if ((origin && origin !== new URL(request.url).origin) || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (isCrossOriginWrite(request.method, request.headers, browserFacingRequestOrigin(request.url, request.headers))) {
       throw new MediaError("Cross-origin request denied.", 403);
     }
   }
   if (!productIdSchema.safeParse(productId).success) throw new MediaError("Invalid product.", 400);
   const db = getDatabase();
-  const [product] = await db`SELECT name, is_active FROM products WHERE id = ${productId}`;
+  const [product] = await db`SELECT name, is_active FROM products WHERE id = ${productId} AND catalog_removed_at IS NULL`;
   if (!product) throw new MediaError("Product not found.", 404);
   return { actorId: actor.id, name: String(product.name), isActive: Number(product.is_active) === 1, db };
 }
