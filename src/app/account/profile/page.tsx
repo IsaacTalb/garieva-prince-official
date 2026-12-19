@@ -1,5 +1,7 @@
 import { AccountProfileShell } from "@/components/account/account-profile-shell";
 import styles from "@/components/account/account-profile-shell.module.css";
+import { ProfileAvatarForm } from "@/components/account/profile-avatar-form";
+import { managedAvatarVersion } from "@/lib/account/avatar-path";
 import { ProfileForm } from "@/components/account/profile-form";
 import { requirePageUser } from "@/lib/auth/session";
 import type { ProfileInput } from "@/schemas/user";
@@ -32,7 +34,8 @@ export default async function AccountProfilePage() {
         <h2 id="profile-settings">Edit profile info</h2>
         <p>Manage your personal details and what others can see.</p>
         {user.email && <p>Account email: {user.email}</p>}
-        <ProfileForm initialProfile={profile} />
+        <ProfileAvatarForm hasAvatar={Boolean(user.avatar_url)} />
+        <ProfileForm initialProfile={profile} privateAvatar={Boolean(managedAvatarVersion(user.avatar_url))} />
       </section>
       <form action="/api/auth/logout" method="post" className={styles.utility}>
         <button type="submit" className="outline-button">Sign out</button>

@@ -1,5 +1,5 @@
 import "server-only";
-type WardrobeReader = (query: TemplateStringsArray, userId: string) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>;
+type WardrobeReader = (query: TemplateStringsArray, ...params: string[]) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>;
 
 export type WardrobePurchase = {
   id: string;
@@ -10,6 +10,7 @@ export type WardrobePurchase = {
   productVisible: boolean;
   publicId: string | null;
   hasActiveClaimCode: boolean;
+  claimServiceAvailable: boolean;
   awaitingCodBalance: boolean;
   color: string | null;
   size: string | null;
@@ -25,7 +26,7 @@ export async function getWardrobePurchases(db: WardrobeReader, userId: string): 
            oi.quantity - CASE WHEN EXISTS (
              SELECT 1 FROM ownerships WHERE product_item_id = pi.id
            ) THEN 1 ELSE 0 END AS unclaimed_quantity,
-           EXISTS (SELECT 1 FROM checkout_unsettled_cod pending WHERE pending.order_id=o.id) AS outstanding_cod,
+           EXISTS (SELECT 1 FROM payments cod WHERE cod.order_id=o.id AND cod.method='cod') AS cod_order,
            CASE WHEN pi.status = 'sold' AND nt.chip_uid IS NOT NULL
              AND nt.provisioning_status IN ('provisioned','qa_passed')
              AND NOT EXISTS (SELECT 1 FROM ownerships WHERE product_item_id = pi.id)
@@ -45,12 +46,34 @@ export async function getWardrobePurchases(db: WardrobeReader, userId: string): 
       AND o.status IN ('paid','processing','shipped','delivered')
     ORDER BY purchased_at DESC, oi.id
   `;
-  return rows.filter((row) => Number(row.unclaimed_quantity) > 0).map((row) => ({
-    id: String(row.id), orderId: String(row.order_id), productId: String(row.product_id),
-    productName: String(row.product_name), productSlug: String(row.product_slug), productVisible: Number(row.is_active) === 1,
-    awaitingCodBalance: Number(row.outstanding_cod) === 1,
-    hasActiveClaimCode: row.claim_id != null && Number(row.active_claim_code) === 1,
-    publicId: row.claim_id == null ? null : String(row.claim_id), color: row.color_name == null ? null : String(row.color_name),
-    size: row.size == null ? null : String(row.size), purchasedAt: String(row.purchased_at), quantity: Number(row.unclaimed_quantity),
-  }));
+  const unclaimed = rows.filter((row) => Number(row.unclaimed_quantity) > 0);
+  if (!unclaimed.length) return [];
+
+  // Reading the wardrobe must not require the settlement migration. Claim operations
+  // still require its schema, so do not advertise claiming from a partially rolled-out DB.
+  const [schema] = await db`
+    SELECT (EXISTS (SELECT 1 FROM sqlite_master WHERE type='view' AND name='checkout_unsettled_cod')
+      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkout_cod_settlements')
+      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkout_orders')) AS ready
+  `;
+  const claimServiceAvailable = Number(schema?.ready) === 1;
+  const outstanding = claimServiceAvailable && unclaimed.some((row) => Number(row.cod_order) === 1)
+    ? new Set((await db`
+        SELECT pending.order_id FROM checkout_unsettled_cod pending
+        JOIN orders o ON o.id=pending.order_id WHERE o.user_id=${userId}
+      `).map((row) => String(row.order_id)))
+    : new Set<string>();
+
+  return unclaimed.map((row) => {
+    const awaitingCodBalance = claimServiceAvailable ? outstanding.has(String(row.order_id)) : Number(row.cod_order) === 1;
+    const claimId = claimServiceAvailable && !awaitingCodBalance ? row.claim_id : null;
+    return {
+      id: String(row.id), orderId: String(row.order_id), productId: String(row.product_id),
+      productName: String(row.product_name), productSlug: String(row.product_slug), productVisible: Number(row.is_active) === 1,
+      claimServiceAvailable, awaitingCodBalance,
+      hasActiveClaimCode: claimId != null && Number(row.active_claim_code) === 1,
+      publicId: claimId == null ? null : String(claimId), color: row.color_name == null ? null : String(row.color_name),
+      size: row.size == null ? null : String(row.size), purchasedAt: String(row.purchased_at), quantity: Number(row.unclaimed_quantity),
+    };
+  });
 }

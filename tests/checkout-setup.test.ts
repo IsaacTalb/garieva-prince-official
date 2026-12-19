@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GET as getQr } from "../src/app/api/checkout/qr/route";
 import { checkoutSetup } from "../src/lib/checkout/config";
-import { fetchMerchantQr } from "../src/lib/checkout/qr-image";
+import { merchantQrSource } from "../src/lib/checkout/qr-source";
+import { fetchMerchantQr, readMerchantQrFile } from "../src/lib/checkout/qr-image";
 
 test("checkout setup distinguishes QR and proof storage failures without returning runtime values", async () => {
-  const settings = ["CHECKOUT_MMQR_URL", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_PUBLIC_BUCKET_NAME", "R2_PRIVATE_BUCKET_NAME"];
+  const settings = ["CHECKOUT_MMQR_R2_KEY", "CHECKOUT_MMQR_URL", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_PUBLIC_BUCKET_NAME", "R2_PRIVATE_BUCKET_NAME"];
   const previous = new Map(settings.map(name => [name, process.env[name]]));
   try {
     for (const name of settings) delete process.env[name];
@@ -42,4 +43,37 @@ test("checkout setup distinguishes QR and proof storage failures without returni
       else process.env[name] = value;
     }
   }
+});
+
+test("an explicitly configured private QR file never falls back to a different merchant URL", () => {
+  const legacy = "https://merchant.example.test/old.png";
+  assert.deepEqual(merchantQrSource({ CHECKOUT_MMQR_URL: legacy, CHECKOUT_MMQR_R2_KEY: "merchant-mmqr/GP-v2.png" }), {
+    type: "private-file", key: "merchant-mmqr/GP-v2.png",
+  });
+  for (const key of ["proof/receipt.png", "merchant-mmqr/../receipt.png", "merchant-mmqr/qr.svg", "merchant-mmqr/a.png?x=1"]) {
+    assert.equal(merchantQrSource({ CHECKOUT_MMQR_URL: legacy, CHECKOUT_MMQR_R2_KEY: key }), null);
+  }
+  assert.deepEqual(merchantQrSource({ CHECKOUT_MMQR_URL: legacy }), { type: "https", url: new URL(legacy) });
+});
+
+test("serves exact approved private-file bytes for scans and downloads, validating size and MIME", async () => {
+  const key = "merchant-mmqr/GP-v2.png";
+  const image = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAwUBAScY42YAAAAASUVORK5CYII=", "base64"));
+  for (const download of [false, true]) {
+    const reply = await readMerchantQrFile(key, async (objectKey) => {
+      assert.equal(objectKey, key);
+      return new Response(image, { headers: { "Content-Type": "image/png" } });
+    }, download);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers.get("content-disposition"), `${download ? "attachment" : "inline"}; filename="garieva-prince-mmqr.png"`);
+    assert.equal(reply.headers.get("cache-control"), "no-store");
+    assert.deepEqual(new Uint8Array(await reply.arrayBuffer()), image);
+  }
+  const inaccessible = await readMerchantQrFile("proof/receipt.png", async () => assert.fail("must not fetch proofs"));
+  assert.equal(inaccessible.status, 502);
+  for (const response of [
+    new Response("missing", { status: 404 }),
+    new Response(image, { headers: { "Content-Type": "image/jpeg" } }),
+    new Response(image, { headers: { "Content-Type": "image/png", "Content-Length": "2000001" } }),
+  ]) assert.equal((await readMerchantQrFile(key, async () => response)).status, 502);
 });

@@ -11,7 +11,7 @@ const socialFields = [
   { urlKey: "telegram_url", visibilityKey: "show_telegram", label: "Telegram" },
 ] as const;
 
-export function ProfileForm({ initialProfile }: { initialProfile: ProfileInput }) {
+export function ProfileForm({ initialProfile, privateAvatar = false }: { initialProfile: ProfileInput; privateAvatar?: boolean }) {
   const router = useRouter();
   const [profile, setProfile] = useState(initialProfile);
   const [message, setMessage] = useState("");
@@ -47,7 +47,7 @@ export function ProfileForm({ initialProfile }: { initialProfile: ProfileInput }
       const response = await fetch("/api/account", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed.data),
+        body: JSON.stringify({ ...parsed.data, show_avatar_publicly: !privateAvatar && parsed.data.show_avatar_publicly }),
       });
       const result = await response.json();
       if (!response.ok) {
@@ -152,10 +152,11 @@ export function ProfileForm({ initialProfile }: { initialProfile: ProfileInput }
         <label className="checkbox-field">
           <input
             type="checkbox"
-            checked={profile.show_avatar_publicly}
+            checked={!privateAvatar && profile.show_avatar_publicly}
+            disabled={privateAvatar}
             onChange={(event) => update("show_avatar_publicly", event.currentTarget.checked)}
           />
-          Show my avatar publicly
+          {privateAvatar ? "Uploaded profile photos are private" : "Show my avatar publicly"}
         </label>
       </fieldset>
 

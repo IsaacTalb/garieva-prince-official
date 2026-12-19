@@ -1,7 +1,7 @@
 import "server-only";
 import { getDatabase } from "@/lib/db/d1/client";
 import { checkoutConfiguration, isCheckoutProofStorageConfigured } from "./config";
-import { fetchMerchantQr } from "./qr-image";
+import { loadMerchantQr } from "./load-merchant-qr";
 import {
   CheckoutUnavailable,
   getCheckoutPaymentUsingDatabase,
@@ -21,7 +21,7 @@ export async function placeCheckout(
   return placeCheckoutUsingDatabase(input, user, getDatabase(), config && {
     ...config,
     async beforeReservation() {
-      if (!isCheckoutProofStorageConfigured() || !(await fetchMerchantQr(config.qrUrl)).ok) {
+      if (!isCheckoutProofStorageConfigured() || !(await loadMerchantQr(config.qrSource)).ok) {
         throw new CheckoutUnavailable("Payment is temporarily unavailable. Please try again later.");
       }
     },

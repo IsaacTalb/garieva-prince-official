@@ -1,14 +1,10 @@
 import "server-only";
 import { getPrivateR2BucketName, getR2 } from "@/lib/r2/client";
+import { merchantQrSource } from "./qr-source";
 
 export function checkoutConfiguration() {
-  try {
-    const qrUrl = new URL(process.env.CHECKOUT_MMQR_URL ?? "");
-    if (qrUrl.protocol !== "https:" || qrUrl.username || qrUrl.password) return null;
-    return { qrUrl, deliveryOptions: [{ id: "doorstep", label: "Doorstep delivery", fee: 0 }] };
-  } catch {
-    return null;
-  }
+  const qrSource = merchantQrSource({ CHECKOUT_MMQR_R2_KEY: process.env.CHECKOUT_MMQR_R2_KEY, CHECKOUT_MMQR_URL: process.env.CHECKOUT_MMQR_URL });
+  return qrSource ? { qrSource, deliveryOptions: [{ id: "doorstep", label: "Doorstep delivery", fee: 0 }] } : null;
 }
 
 export function isCheckoutProofStorageConfigured() {
@@ -25,6 +21,6 @@ export function isCheckoutProofStorageConfigured() {
 // name to a client component. Presence alone does not prove wallet or R2 access.
 export function checkoutSetup() {
   const qr = checkoutConfiguration() ? "configured"
-    : process.env.CHECKOUT_MMQR_URL?.trim() ? "invalid" : "missing";
+    : process.env.CHECKOUT_MMQR_R2_KEY?.trim() || process.env.CHECKOUT_MMQR_URL?.trim() ? "invalid" : "missing";
   return { qr, proofs: isCheckoutProofStorageConfigured() } as const;
 }

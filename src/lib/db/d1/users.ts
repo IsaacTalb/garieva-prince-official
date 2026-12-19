@@ -1,4 +1,5 @@
 import "server-only";
+import { avatarEndpoint } from "@/lib/account/avatar-path";
 import { getDatabase } from "./client";
 import { appUserSchema, profileSchema, type AppUser } from "@/schemas/user";
 
@@ -175,7 +176,7 @@ export async function updateUserProfile(
         telegram_url = ${profile.telegram_url},
         show_profile_publicly = ${profile.show_profile_publicly ? 1 : 0},
         show_wardrobe_publicly = ${profile.show_wardrobe_publicly ? 1 : 0},
-        show_avatar_publicly = ${profile.show_avatar_publicly ? 1 : 0},
+        show_avatar_publicly = CASE WHEN instr(avatar_url, ${avatarEndpoint + "?v="}) = 1 THEN 0 ELSE ${profile.show_avatar_publicly ? 1 : 0} END,
         show_instagram = ${profile.show_instagram ? 1 : 0},
         show_facebook = ${profile.show_facebook ? 1 : 0},
         show_tiktok = ${profile.show_tiktok ? 1 : 0},

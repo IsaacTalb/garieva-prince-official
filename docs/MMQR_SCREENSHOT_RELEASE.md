@@ -5,11 +5,17 @@ deploying the updated Worker. The older Worker can continue writing to D1 after
 the migration; existing orders retain their saved payment notes, including
 older COD orders whose note is `Deposit`.
 
-- Configure `CHECKOUT_MMQR_URL` with the approved merchant QR image. Confirm on
+- Upload the approved GP merchant QR to the existing **private** R2 bucket under
+  `merchant-mmqr/<versioned-name>.png` (JPEG/WebP also accepted, 2 MB max). Set
+  `CHECKOUT_MMQR_R2_KEY` to the exact object key. You do not need a public URL.
+  Alternatively an existing `CHECKOUT_MMQR_URL` still works; a selected file
+  never falls back to a URL if unreadable. This is a payment destination, so do
+  not upload it to the media CMS. Verify its beneficiary in a mobile wallet
+  without sending a payment before enabling new orders. Confirm on
   the payer and merchant apps that transaction notes display correctly; this is
   manual reconciliation, not a live MMQR API integration. Before a new stock
   reservation, the Worker checks private storage configuration and fetches the QR
-  directly over HTTPS (no redirect, 5-second timeout, max 2,000,000 bytes, PNG,
+  from the selected file or directly over HTTPS (no redirect, 5-second timeout, max 2,000,000 bytes, PNG,
   JPEG or WebP). Checking headers, signatures and image endings does not verify
   that a wallet can scan it, that the beneficiary is correct, or that R2 writes
   succeed. Test those separately.

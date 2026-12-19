@@ -337,7 +337,7 @@ export function PaymentInstructions({ receipt }: { receipt: Receipt }) {
           </> : <>
             {/* eslint-disable-next-line @next/next/no-img-element -- The exact merchant QR pixels are needed for scanning. */}
             <img onError={() => setQrFailed(true)} className="checkout-qr" src="/api/checkout/qr" width={240} height={240} alt="Garieva Prince merchant MMQR" />
-            <a className="outline-button" href="/api/checkout/qr" download>Download QR</a>
+            <a className="outline-button" href="/api/checkout/qr?download=1" download>Download QR</a>
             <small>On the same phone? Save the QR and choose it from your payment app’s gallery if supported.</small>
           </>}
         </div>

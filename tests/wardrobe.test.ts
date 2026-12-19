@@ -64,3 +64,61 @@ test("private wardrobe separates approved purchases from NFC ownership and never
 
   database.close();
 });
+
+test("wardrobe opens before COD migration and never suggests claiming a deposit-only piece", async () => {
+  const SQL = await createRequire(import.meta.url)("sql.js/dist/sql-wasm-inline.js")();
+  const database = new SQL.Database();
+  try {
+    for (const file of readdirSync("cloudflare/migrations").filter((file) => file.endsWith(".sql") && file < "0027").sort()) {
+      database.exec(readFileSync(`cloudflare/migrations/${file}`, "utf8"));
+    }
+    const db = (strings: TemplateStringsArray, ...args: string[]) => {
+      const statement = database.prepare(strings.join("?"), args);
+      try {
+        const rows: Record<string, unknown>[] = [];
+        while (statement.step()) rows.push(statement.getAsObject());
+        return rows;
+      } finally { statement.free(); }
+    };
+    database.exec(`
+      INSERT INTO users(id,email) VALUES ('buyer','buyer@example.test'),('staff','staff@example.test');
+      INSERT INTO products(id,name,slug,price,stock) VALUES ('coat','Coat','coat',75000,2);
+      INSERT INTO product_items(id,product_id,public_id,serial_number,status) VALUES
+        ('bank-item','coat','bank-passport','GP-BANK','sold'),('cod-item','coat','cod-passport','GP-COD','sold');
+      INSERT INTO nfc_tags(id,product_item_id,chip_uid,provisioning_status) VALUES
+        ('bank-tag','bank-item','04010203','qa_passed'),('cod-tag','cod-item','04010204','qa_passed');
+      INSERT INTO orders(id,order_number,user_id,customer_name,customer_email,customer_phone,total_amount,status,payment_status) VALUES
+        ('bank','BANK','buyer','Buyer','buyer@example.test','0',75000,'paid','approved'),
+        ('cod','COD','buyer','Buyer','buyer@example.test','0',75000,'delivered','approved');
+      INSERT INTO order_items(id,order_id,product_id,product_item_id,quantity,unit_price) VALUES
+        ('bank-line','bank','coat','bank-item',1,75000),('cod-line','cod','coat','cod-item',1,75000);
+      INSERT INTO payments(id,order_id,method,amount,status) VALUES
+        ('bank-payment','bank','mmqr',75000,'approved'),('cod-deposit','cod','cod',10000,'approved');
+      INSERT INTO checkout_orders(order_id,delivery_address,delivery_option,delivery_fee,payment_reference,payment_note,balance_due) VALUES
+        ('cod','Test address','delivery',3000,'COD-123','test',65000);
+      INSERT INTO ownership_claim_codes(id,product_item_id,code_hash,status,expires_at) VALUES
+        ('bank-code','bank-item','bank-hash','active',datetime('now','+1 day')),
+        ('cod-code','cod-item','cod-hash','active',datetime('now','+1 day'));
+    `);
+    const state = async () => (await getWardrobePurchases(db, "buyer")).map((row) => [
+      row.orderId, row.claimServiceAvailable, row.awaitingCodBalance, row.publicId, row.hasActiveClaimCode,
+    ]);
+    assert.deepEqual(await state(), [
+      ["bank", false, false, null, false], ["cod", false, true, null, false],
+    ]);
+    assert.deepEqual(await getWardrobePurchases(db, "staff"), []);
+
+    database.exec(readFileSync("cloudflare/migrations/0032_checkout_cod_settlement.sql", "utf8"));
+    assert.deepEqual(await state(), [
+      ["bank", true, false, "bank-passport", true], ["cod", true, true, null, false],
+    ]);
+    database.exec(`INSERT INTO checkout_cod_settlements
+      (order_id,receipt_reference,merchandise_amount,shipping_amount,recorded_by)
+      VALUES ('cod','COD-RECEIPT',65000,3000,'staff')`);
+    assert.deepEqual(await state(), [
+      ["bank", true, false, "bank-passport", true], ["cod", true, false, "cod-passport", true],
+    ]);
+  } finally {
+    database.close();
+  }
+});

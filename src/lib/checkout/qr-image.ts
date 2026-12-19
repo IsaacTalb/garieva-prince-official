@@ -1,15 +1,30 @@
 import { isPaymentProofMime, matchesProofImage, proofImageExtensions } from "./proof-image";
+import { merchantQrFileKey } from "./qr-source";
 
-export async function fetchMerchantQr(qrUrl: URL, fetcher: typeof fetch = fetch) {
+export const maxMerchantQrBytes = 2_000_000;
+const unavailable = () => new Response("Payment QR is unavailable.", { status: 502, headers: { "Cache-Control": "no-store" } });
+
+export async function fetchMerchantQr(qrUrl: URL, fetcher: typeof fetch = fetch, download = false) {
   try {
-    if (qrUrl.protocol !== "https:" || qrUrl.username || qrUrl.password) throw new Error("Invalid merchant QR URL");
-    const source = await fetcher(qrUrl, {
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(5000),
-    });
+    if (qrUrl.protocol !== "https:" || qrUrl.username || qrUrl.password) return unavailable();
+    const source = await fetcher(qrUrl, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000) });
+    return validatedQrImage(source, download);
+  } catch { return unavailable(); }
+}
+
+export async function readMerchantQrFile(key: string, read: (key: string) => Promise<Response>, download = false) {
+  if (!merchantQrFileKey(key)) return unavailable();
+  try {
+    const source = await read(key);
+    const expected = /\.jpe?g$/.test(key) ? "image/jpeg" : key.endsWith(".png") ? "image/png" : "image/webp";
+    return validatedQrImage(source, download, expected);
+  } catch { return unavailable(); }
+}
+
+async function validatedQrImage(source: Response, download: boolean, expected?: string) {
+  try {
     const type = source.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-    if (source.status !== 200 || !isPaymentProofMime(type) || !source.body || Number(source.headers.get("content-length")) > 2_000_000) {
+    if (source.status !== 200 || !isPaymentProofMime(type) || (expected && type !== expected) || !source.body || Number(source.headers.get("content-length")) > maxMerchantQrBytes) {
       await source.body?.cancel();
       throw new Error("Unexpected QR response");
     }
@@ -21,7 +36,7 @@ export async function fetchMerchantQr(qrUrl: URL, fetcher: typeof fetch = fetch)
       const { value, done } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > 2_000_000) {
+      if (length > maxMerchantQrBytes) {
         await reader.cancel();
         throw new Error("QR exceeds the size limit");
       }
@@ -43,11 +58,9 @@ export async function fetchMerchantQr(qrUrl: URL, fetcher: typeof fetch = fetch)
     }
     return new Response(bytes, { headers: {
       "Content-Type": type,
-      "Content-Disposition": `inline; filename="garieva-prince-mmqr.${ext}"`,
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="garieva-prince-mmqr.${ext}"`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
     } });
-  } catch {
-    return new Response("Payment QR is unavailable.", { status: 502, headers: { "Cache-Control": "no-store" } });
-  }
+  } catch { return unavailable(); }
 }

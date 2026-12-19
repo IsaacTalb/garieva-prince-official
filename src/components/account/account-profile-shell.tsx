@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Facebook, Instagram, Music2, Send, UserRound } from "lucide-react";
 import { LiquidMaterial } from "@/components/ui/liquid-material";
+import { managedAvatarVersion } from "@/lib/account/avatar-path";
 import type { AppUser } from "@/schemas/user";
 import styles from "./account-profile-shell.module.css";
 
@@ -26,7 +27,7 @@ export function AccountProfileShell({ user, active, children }: {
   const name = user.display_name || user.username || "Your profile";
   const initials = (user.display_name || user.username || "").trim().split(/\s+/u)
     .slice(0, 2).map((part) => Array.from(part)[0]).join("").toLocaleUpperCase();
-  const avatar = secureUrl(user.avatar_url);
+  const avatar = managedAvatarVersion(user.avatar_url) ? user.avatar_url : secureUrl(user.avatar_url);
   const socials = [
     { label: "Telegram", url: user.show_telegram ? secureUrl(user.telegram_url) : null, Icon: Send },
     { label: "TikTok", url: user.show_tiktok ? secureUrl(user.tiktok_url) : null, Icon: Music2 },

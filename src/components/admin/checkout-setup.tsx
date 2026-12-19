@@ -15,12 +15,12 @@ export async function CheckoutSetup() {
       <div>
         <p><strong>Merchant MMQR</strong> · {qr === "configured"
           ? <a href="/api/checkout/qr" target="_blank" rel="noopener noreferrer">Preview QR in a new tab</a>
-          : <>{qr === "missing" ? "Missing" : "Invalid"} <code>CHECKOUT_MMQR_URL</code>. Use the approved direct HTTPS image, not a share page. PNG, JPG or WebP up to 2 MB.</>}</p>
+          : <>{qr === "missing" ? "Missing" : "Invalid"} QR configuration. Use a merchant-approved PNG, JPG or WebP (up to 2 MB). Upload the file to the private R2 bucket under <code>merchant-mmqr/</code> and set <code>CHECKOUT_MMQR_R2_KEY</code> to its object key. No public URL is needed.</>}</p>
         <p><strong>Private screenshots</strong> · {proofs ? "Storage settings present." :
           <>Check <code>R2_PRIVATE_BUCKET_NAME</code> and R2 access credentials. Use a separate private bucket, never the public product bucket.</>}</p>
         {paused
           ? <p>New orders are paused. Update the production Worker in Cloudflare → Settings → Variables and Secrets, then refresh here.</p>
-          : <p>Before taking orders, verify the recipient in your wallet and test a private upload in staging. These checks only confirm the settings are present.</p>}
+          : <p>Before taking orders, verify the merchant name and recipient in your wallet without sending a payment, then test a private upload in staging. These checks only confirm the settings are present.</p>}
       </div>
     </details>
   );

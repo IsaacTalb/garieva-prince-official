@@ -1,8 +1,8 @@
 import { checkoutConfiguration } from "@/lib/checkout/config";
-import { fetchMerchantQr } from "@/lib/checkout/qr-image";
+import { loadMerchantQr } from "@/lib/checkout/load-merchant-qr";
 
-export async function GET() {
+export async function GET(request?: Request) {
   const config = checkoutConfiguration();
   if (!config) return new Response("Payment QR is unavailable.", { status: 503, headers: { "Cache-Control": "no-store" } });
-  return fetchMerchantQr(config.qrUrl);
+  return loadMerchantQr(config.qrSource, request ? new URL(request.url).searchParams.get("download") === "1" : false);
 }
