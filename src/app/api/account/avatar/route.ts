@@ -5,6 +5,7 @@ import { browserFacingRequestOrigin, isCrossOriginWrite } from "@/lib/auth/reque
 import { AccessError, requireUser } from "@/lib/auth/session";
 import { isPaymentProofMime, matchesProofImage } from "@/lib/checkout/proof-image";
 import { getDatabase } from "@/lib/db/d1/client";
+import { ConfigurationError } from "@/lib/config";
 import { getPrivateR2BucketName, getR2 } from "@/lib/r2/client";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -66,14 +67,25 @@ export async function POST(request: Request) {
     if (bytes.byteLength < 16 || !matchesProofImage(bytes, type)) return failure("Choose a valid JPG, PNG, or WebP image.", 415);
     const version = crypto.randomUUID();
     const url = avatarUrl(version);
-    await getR2().send(new PutObjectCommand({ Bucket: getPrivateR2BucketName(), Key: avatarObjectKey(user.id, version),
-      ContentType: type, Body: bytes, ContentLength: bytes.byteLength, CacheControl: "private, no-store" }));
+    try {
+      await getR2().send(new PutObjectCommand({ Bucket: getPrivateR2BucketName(), Key: avatarObjectKey(user.id, version),
+        ContentType: type, Body: bytes, ContentLength: bytes.byteLength, CacheControl: "private, no-store" }),
+      { abortSignal: AbortSignal.timeout(10000) });
+    } catch (error) {
+      const code = error instanceof Error ? error.name : "";
+      if (error instanceof ConfigurationError || ["AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "NoSuchBucket", "Unauthorized"].includes(code)) {
+        console.error("Private avatar storage is not configured or lacks write access.");
+        return failure("Photo storage isn’t available. Your current photo hasn’t changed. Please contact the shop.", 503);
+      }
+      console.error("Private avatar storage could not confirm the write.");
+      return failure("Photo storage couldn’t finish the upload. Your current photo hasn’t changed. Try again later.", 503);
+    }
     if (!await updateAvatar(user.id, user.avatar_url, url)) {
       await removeStoredAvatar(user.id, url);
       return failure("Your photo changed in another tab. Refresh and try again.", 409);
     }
     await removeStoredAvatar(user.id, user.avatar_url);
-    return Response.json({ success: true }, { status: 201, headers });
+    return Response.json({ success: true, avatarUrl: url }, { status: 201, headers });
   } catch (error) {
     if (error instanceof AccessError) return failure("Sign in to update your photo.", error.status);
     if (error instanceof MediaError) return failure("Choose an image up to 2 MB.", error.status);

@@ -1,16 +1,26 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { avatarEndpoint, maxAvatarBytes } from "@/lib/account/avatar-path";
+import styles from "./account-profile-shell.module.css";
+import { avatarEndpoint, managedAvatarVersion, maxAvatarBytes } from "@/lib/account/avatar-path";
 
 const types = ["image/jpeg", "image/png", "image/webp"];
 
-export function ProfileAvatarForm({ hasAvatar }: { hasAvatar: boolean }) {
+export function ProfileAvatarForm({ initialAvatar }: { initialAvatar: string | null }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const lock = useRef(false);
   const [file, setFile] = useState<File | null>(null);
+  const [stored, setStored] = useState(initialAvatar);
+  const [candidate, setCandidate] = useState("");
+  const [previewFailed, setPreviewFailed] = useState(false);
+  useEffect(() => () => {
+    if (candidate) URL.revokeObjectURL(candidate);
+  }, [candidate]);
+  const hasAvatar = Boolean(stored);
+  const previewUrl = candidate || (managedAvatarVersion(stored) ? stored : null);
+
   const [busy, setBusy] = useState(false);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [message, setMessage] = useState("");
@@ -25,10 +35,16 @@ export function ProfileAvatarForm({ hasAvatar }: { hasAvatar: boolean }) {
     try {
       const result = await fetch(avatarEndpoint, { method, body: photo,
         headers: photo ? { "Content-Type": photo.type } : undefined });
+      const response = await result.json().catch(() => null);
       if (!result.ok) {
-        const response = await result.json().catch(() => null);
         throw new Error(response?.error ?? "Photo change failed. Refresh and try again.");
       }
+      if (method === "POST" && !managedAvatarVersion(response?.avatarUrl)) {
+        throw new Error("Photo saved, but the new preview could not be loaded. Refresh your profile.");
+      }
+      setStored(method === "POST" ? response.avatarUrl : null);
+      setCandidate("");
+      setPreviewFailed(false);
       setFile(null);
       if (input.current) input.current.value = "";
       setConfirmRemoval(false);
@@ -52,6 +68,14 @@ export function ProfileAvatarForm({ hasAvatar }: { hasAvatar: boolean }) {
     <form className="profile-form" onSubmit={submit} aria-busy={busy}>
       <h3>Profile photo</h3>
       <p id="avatar-help">Uploads stay private. Choose a JPG, PNG, or WebP up to 2 MB.</p>
+      {previewUrl && !previewFailed &&
+        <figure className={styles.photoPreview}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- Preview an authenticated URL or a browser-local blob. */}
+          <img src={previewUrl} width={64} height={64} alt={candidate ? "Selected photo preview" : "Saved profile photo preview"}
+            onError={() => setPreviewFailed(true)} />
+          <figcaption>{candidate ? "Ready to upload" : "Saved photo"}</figcaption>
+        </figure>}
+      {previewFailed && <p role="status">Could not display this photo. Choose another file, or refresh to retry the saved preview.</p>}
       <label>Choose photo
         <input ref={input} type="file" accept={types.join(",")} aria-describedby="avatar-help" disabled={busy} onChange={(event) => {
           const photo = event.currentTarget.files?.[0] ?? null;
@@ -59,6 +83,8 @@ export function ProfileAvatarForm({ hasAvatar }: { hasAvatar: boolean }) {
           setError(invalid);
           setMessage(invalid ? "Choose a JPG, PNG, or WebP image up to 2 MB." : "");
           setFile(invalid ? null : photo);
+          setCandidate(photo && !invalid ? URL.createObjectURL(photo) : "");
+          setPreviewFailed(false);
           if (invalid) event.currentTarget.value = "";
         }} />
       </label>

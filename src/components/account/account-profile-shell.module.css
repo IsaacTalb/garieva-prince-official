@@ -118,3 +118,20 @@
   .claimNotice, .claimNotice[data-claim-state="unclaimed"] { background: Canvas; border-color: CanvasText; }
   .claimBadge { color: CanvasText; }
 }
+
+.photoPreview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  color: var(--account-dim);
+  font-size: .85rem;
+}
+.photoPreview img {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 1px solid var(--account-edge);
+  object-fit: cover;
+}

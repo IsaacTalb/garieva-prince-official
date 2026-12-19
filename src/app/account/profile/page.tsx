@@ -34,7 +34,7 @@ export default async function AccountProfilePage() {
         <h2 id="profile-settings">Edit profile info</h2>
         <p>Manage your personal details and what others can see.</p>
         {user.email && <p>Account email: {user.email}</p>}
-        <ProfileAvatarForm hasAvatar={Boolean(user.avatar_url)} />
+        <ProfileAvatarForm key={user.id} initialAvatar={user.avatar_url} />
         <ProfileForm initialProfile={profile} privateAvatar={Boolean(managedAvatarVersion(user.avatar_url))} />
       </section>
       <form action="/api/auth/logout" method="post" className={styles.utility}>
