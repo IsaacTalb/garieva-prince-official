@@ -27,9 +27,10 @@ older COD orders whose note is `Deposit`.
   check **My Orders** before starting over. A saved order remains available even
   if a later QR or storage preflight fails. Never pay a second time just because
   proof upload timed out.
-- Payment screenshots use the configured **private** R2 bucket. The Worker needs
-  private R2 read/write/delete credentials; do not put screenshots on the public
-  asset bucket or include them in any sheet export. The server keeps the latest
+- Production checkout QR files, payment screenshots, and profile photos use
+  the `GP_PRIVATE_FILES` binding to the existing private bucket. Standalone
+  development without this binding can use scoped private R2 S3 credentials.
+  Never put screenshots on the public asset bucket or include them in any sheet export. The server keeps the latest
   submission and archives earlier proof revisions privately. D1 stores only
   metadata. Confirm the client's proof-retention policy and private R2 lifecycle
   before production collection.

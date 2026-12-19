@@ -1,4 +1,3 @@
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { avatarObjectKey, avatarUrl, managedAvatarVersion, maxAvatarBytes } from "@/lib/account/avatar-path";
 import { limitedBytes, MediaError } from "@/lib/admin/product-gallery-validation";
 import { browserFacingRequestOrigin, isCrossOriginWrite } from "@/lib/auth/request-origin";
@@ -6,7 +5,7 @@ import { AccessError, requireUser } from "@/lib/auth/session";
 import { isPaymentProofMime, matchesProofImage } from "@/lib/checkout/proof-image";
 import { getDatabase } from "@/lib/db/d1/client";
 import { ConfigurationError } from "@/lib/config";
-import { getPrivateR2BucketName, getR2 } from "@/lib/r2/client";
+import { privateObjectBucket } from "@/lib/r2/private-object-bucket";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const failure = (error: string, status: number) => Response.json({ error }, { status, headers });
@@ -22,7 +21,7 @@ async function removeStoredAvatar(userId: string, value: string | null) {
   const version = managedAvatarVersion(value);
   if (!version) return;
   try {
-    await getR2().send(new DeleteObjectCommand({ Bucket: getPrivateR2BucketName(), Key: avatarObjectKey(userId, version) }));
+    await privateObjectBucket().remove(avatarObjectKey(userId, version));
   } catch {
     console.warn("Unreferenced private avatar requires storage cleanup.");
   }
@@ -40,15 +39,15 @@ export async function GET(request: Request) {
     if (!version || request.headers.get("sec-fetch-site") === "cross-site" || new URL(request.url).search !== `?v=${version}`) {
       return failure("Photo not found.", 404);
     }
-    const object = await getR2().send(new GetObjectCommand({ Bucket: getPrivateR2BucketName(), Key: avatarObjectKey(user.id, version) }));
-    if (!object.Body) return failure("Photo not found.", 404);
-    const body = object.Body.transformToWebStream();
-    if (!isPaymentProofMime(object.ContentType) || !object.ContentLength || object.ContentLength > maxAvatarBytes) {
+    const object = await privateObjectBucket().get(avatarObjectKey(user.id, version));
+    if (!object) return failure("Photo not found.", 404);
+    const { body, mime, length } = object;
+    if (!isPaymentProofMime(mime) || !length || length > maxAvatarBytes) {
       await body.cancel();
       return failure("Photo not found.", 404);
     }
     return new Response(body, { headers: {
-      ...headers, "Content-Type": object.ContentType, "Content-Length": String(object.ContentLength),
+      ...headers, "Content-Type": mime, "Content-Length": String(length),
       "Content-Security-Policy": "default-src 'none'; sandbox", "Cross-Origin-Resource-Policy": "same-origin",
     } });
   } catch (error) {
@@ -68,9 +67,7 @@ export async function POST(request: Request) {
     const version = crypto.randomUUID();
     const url = avatarUrl(version);
     try {
-      await getR2().send(new PutObjectCommand({ Bucket: getPrivateR2BucketName(), Key: avatarObjectKey(user.id, version),
-        ContentType: type, Body: bytes, ContentLength: bytes.byteLength, CacheControl: "private, no-store" }),
-      { abortSignal: AbortSignal.timeout(10000) });
+      await privateObjectBucket().put(avatarObjectKey(user.id, version), type, bytes);
     } catch (error) {
       const code = error instanceof Error ? error.name : "";
       if (error instanceof ConfigurationError || ["AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "NoSuchBucket", "Unauthorized"].includes(code)) {

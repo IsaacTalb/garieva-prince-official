@@ -66,3 +66,8 @@ binding = "IMAGES"
 [[env.production.r2_buckets]]
 binding = "PRODUCT_MEDIA_PUBLIC"
 bucket_name = "garievaprinceofficial"
+
+# Existing private bucket, not exposed by a public domain or R2.dev URL.
+[[env.production.r2_buckets]]
+binding = "GP_PRIVATE_FILES"
+bucket_name = "gp-private-files"

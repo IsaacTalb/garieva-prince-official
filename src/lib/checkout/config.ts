@@ -1,5 +1,5 @@
 import "server-only";
-import { getPrivateR2BucketName, getR2 } from "@/lib/r2/client";
+import { privateObjectBucket } from "@/lib/r2/private-object-bucket";
 import { merchantQrSource } from "./qr-source";
 
 export function checkoutConfiguration() {
@@ -9,8 +9,7 @@ export function checkoutConfiguration() {
 
 export function isCheckoutProofStorageConfigured() {
   try {
-    getPrivateR2BucketName();
-    getR2();
+    privateObjectBucket();
     return true;
   } catch {
     return false;

@@ -1,9 +1,8 @@
 import { browserFacingRequestOrigin, isCrossOriginWrite } from "@/lib/auth/request-origin";
-import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { z } from "zod";
 import { AccessError, requireUser } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
-import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
+import { privateObjectBucket } from "@/lib/r2/private-object-bucket";
 import { getOwnedCheckoutProofOrder, saveOwnedCheckoutProof } from "@/lib/checkout/payment-proof";
 import { isPaymentProofMime, matchesProofImage, maxPaymentProofBytes } from "@/lib/checkout/proof-image";
 import { limitedBytes, MediaError } from "@/lib/admin/product-gallery-validation";
@@ -36,15 +35,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
     if (!isPaymentProofMime(type)) return errorResponse("Choose a JPG, PNG, or WebP image.", 415);
     const bytes = await limitedBytes(request, maxPaymentProofBytes);
     if (!matchesProofImage(bytes, type)) return errorResponse("Choose a valid JPG, PNG, or WebP image.", 415);
-    const client = getR2();
-    const Bucket = getPrivateR2BucketName();
     const submittedAt = await saveOwnedCheckoutProof({ db, orderId, userId: user.id, contentType: type, bytes, revision: expectedRevision,
-      storage: {
-        async put(Key, ContentType, Body) {
-          await client.send(new PutObjectCommand({ Bucket, Key, ContentType, Body, ContentLength: Body.byteLength, CacheControl: "private, no-store" }));
-        },
-        async remove(Key) { await client.send(new DeleteObjectCommand({ Bucket, Key })); },
-      },
+      storage: privateObjectBucket(),
     });
     if (!submittedAt) return errorResponse("The order changed. Reload My Orders before uploading again.", 409);
     return Response.json({ submittedAt }, { status: 201, headers });

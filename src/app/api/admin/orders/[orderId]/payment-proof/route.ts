@@ -1,11 +1,10 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { z } from "zod";
 import { AccessError } from "@/lib/auth/session";
 import { requireAdminCapability } from "@/lib/auth/admin-capabilities";
 import { getDatabase } from "@/lib/db/d1/client";
 import { getCheckoutProof } from "@/lib/checkout/payment-proof";
 import { isPaymentProofMime, proofImageExtensions } from "@/lib/checkout/proof-image";
-import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
+import { privateObjectBucket } from "@/lib/r2/private-object-bucket";
 
 const privateHeaders = {
   "Cache-Control": "private, no-store",
@@ -30,11 +29,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     if (!key.startsWith(prefix) || !key.endsWith(`.${extension}`) || !z.uuid().safeParse(key.slice(prefix.length, -extension.length - 1)).success) {
       return new Response(null, { status: 404, headers: privateHeaders });
     }
-    const object = await getR2().send(new GetObjectCommand({ Bucket: getPrivateR2BucketName(), Key: key }));
-    if (!object.Body || object.ContentLength !== Number(proof.byte_length) || object.ContentType !== proof.content_type) {
+    const object = await privateObjectBucket().get(key);
+    if (!object || object.length !== Number(proof.byte_length) || object.mime !== proof.content_type) {
+      await object?.body.cancel();
       return new Response(null, { status: 404, headers: privateHeaders });
     }
-    return new Response(object.Body.transformToWebStream(), { headers: {
+    return new Response(object.body, { headers: {
       ...privateHeaders, "Content-Type": proof.content_type, "Content-Length": String(proof.byte_length),
       "Content-Disposition": `inline; filename="payment-proof.${extension}"`,
     } });
