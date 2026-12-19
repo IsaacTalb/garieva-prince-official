@@ -132,14 +132,14 @@ export function ProfileForm({ initialProfile, privateAvatar = false }: { initial
       </fieldset>
 
       <fieldset>
-        <legend>Profile visibility</legend>
+        <legend>Garment passport visibility</legend>
         <label className="checkbox-field">
           <input
             type="checkbox"
             checked={profile.show_profile_publicly}
             onChange={(event) => update("show_profile_publicly", event.currentTarget.checked)}
           />
-          Make my profile public
+          Allow my name on public garment passports
         </label>
         <label className="checkbox-field">
           <input
@@ -156,7 +156,7 @@ export function ProfileForm({ initialProfile, privateAvatar = false }: { initial
             disabled={privateAvatar}
             onChange={(event) => update("show_avatar_publicly", event.currentTarget.checked)}
           />
-          {privateAvatar ? "Uploaded profile photos are private" : "Show my avatar publicly"}
+          {privateAvatar ? "Uploaded photos aren’t shared on garment passports" : "Allow my existing avatar on public garment passports"}
         </label>
       </fieldset>
 

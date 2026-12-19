@@ -335,6 +335,20 @@ export function getDatabase() {
     ).length > 0;
     if (hasInitializedUsersTable) {
       const userColumns = localSql.database.exec("PRAGMA table_info(users)")[0]?.values ?? [];
+      if (!userColumns.some((column: unknown[]) => column[1] === "public_profile_enabled")) {
+        localSql.database.exec(`
+          ALTER TABLE users ADD COLUMN public_profile_enabled INTEGER NOT NULL DEFAULT 0
+          CHECK (public_profile_enabled IN (0, 1))
+        `);
+      }
+      localSql.database.exec(`
+        CREATE TRIGGER IF NOT EXISTS reset_public_profile_on_username_change
+        AFTER UPDATE OF username ON users
+        FOR EACH ROW WHEN OLD.username IS NOT NEW.username AND OLD.public_profile_enabled = 1
+        BEGIN
+          UPDATE users SET public_profile_enabled = 0 WHERE id = NEW.id;
+        END;
+      `);
       if (!userColumns.some((column: unknown[]) => column[1] === "show_wardrobe_publicly")) {
         localSql.database.exec(`
           ALTER TABLE users

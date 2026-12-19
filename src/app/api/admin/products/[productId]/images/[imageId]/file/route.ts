@@ -1,8 +1,7 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { z } from "zod";
 import { getPublicProductFile, headPublicProductFile } from "@/lib/r2/product-media-bucket";
 import { publishedProductKey, resolveMediaRange } from "@/lib/r2/public-product-assets";
-import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
+import { privateObjectBucket } from "@/lib/r2/private-object-bucket";
 import { privateGalleryObjectKey } from "@/lib/admin/product-gallery-validation";
 import { authorizeMedia, isAssetMime, MediaError, mediaFailure, previewPath } from "../../support";
 
@@ -44,17 +43,28 @@ export async function GET(request: Request, { params }: Context) {
     `;
     if (!record || !privateGalleryObjectKey(productId, imageId, record.content_type, String(record.object_key))) throw new MediaError("Private preview not found.", 404);
     const requestedRange = request.headers.get("range");
-    const range = requestedRange && /^bytes=(?:\d{1,10}-\d{0,10}|-\d{1,10})$/.test(requestedRange) ? requestedRange : undefined;
+    let total: number | undefined;
+    let range: ReturnType<typeof resolveMediaRange> = null;
     let object;
     try {
-      object = await getR2().send(new GetObjectCommand({
-        Bucket: getPrivateR2BucketName(), Key: record.object_key, Range: range,
-      }));
-    } catch (error) {
-      if (error instanceof Error && error.name === "InvalidRange") throw new MediaError("Media range unavailable.", 416);
+      const storage = privateObjectBucket();
+      const key = String(record.object_key);
+      if (requestedRange) {
+        total = (await storage.head(key))?.length;
+        if (!total) throw new MediaError("Media preview is not available.", 404);
+        range = resolveMediaRange(requestedRange, total);
+        if (!range) return new Response(null, { status: 416, headers: {
+          "Cache-Control": "private, no-store", "Content-Range": `bytes */${total}`,
+        } });
+      }
+      object = await storage.get(key, range ?? undefined);
+      if (!object?.length || object.mime !== record.content_type) {
+        await object?.body?.cancel();
+        throw new MediaError("Media preview is not available.", 404);
+      }
+    } catch {
       throw new MediaError("Media preview is not available.", 404);
     }
-    if (!object.Body) throw new MediaError("Media preview is not available.", 404);
     const headers = new Headers({
       "Content-Type": record.content_type,
       "Cache-Control": "private, no-store",
@@ -63,8 +73,8 @@ export async function GET(request: Request, { params }: Context) {
       "Cross-Origin-Resource-Policy": "same-origin",
       "Accept-Ranges": "bytes",
     });
-    if (object.ContentRange) headers.set("Content-Range", object.ContentRange);
-    if (object.ContentLength !== undefined) headers.set("Content-Length", String(object.ContentLength));
-    return new Response(object.Body.transformToWebStream(), { headers, status: object.ContentRange ? 206 : 200 });
+    if (range) headers.set("Content-Range", `bytes ${range.offset}-${range.offset + range.length - 1}/${total}`);
+    headers.set("Content-Length", String(object.length));
+    return new Response(object.body, { headers, status: range ? 206 : 200 });
   } catch (error) { return mediaFailure(error); }
 }

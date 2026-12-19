@@ -82,7 +82,7 @@ export function ProductComposer({ products, existing = [], productActive }: Prop
   const create = products === undefined;
   const router = useRouter();
   const [colors, setColors] = useState<Color[]>(() => [emptyColor("first")]);
-  const [visible, setVisible] = useState(!create);
+  const [visible, setVisible] = useState(true);
   const [publish, setPublish] = useState(true);
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");

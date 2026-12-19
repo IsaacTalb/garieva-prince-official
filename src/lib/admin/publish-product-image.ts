@@ -1,8 +1,7 @@
 import "server-only";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getDatabase } from "@/lib/db/d1/client";
 import { getProductImageById } from "@/lib/db/d1/product_images";
-import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
+import { privateObjectBucket } from "@/lib/r2/private-object-bucket";
 import { publishedProductKey } from "@/lib/r2/public-product-assets";
 import { isAssetMime, limitedBytes, maxProductAssetBytes, MediaError, previewPath, privateGalleryObjectKey } from "./product-gallery-validation";
 import { prepareProductMedia } from "./prepare-product-media";
@@ -28,14 +27,14 @@ export async function publishProductImageDraft(productId: string, imageId: strin
 
   let bytes: Uint8Array;
   try {
-    const source = await getR2().send(new GetObjectCommand({ Bucket: getPrivateR2BucketName(), Key: originalKey }));
-    if (!source.Body || source.ContentType !== mime || !source.ContentLength
-      || source.ContentLength !== Number(record.byte_length) || source.ContentLength > maxProductAssetBytes) {
+    const source = await privateObjectBucket().get(originalKey);
+    if (!source?.body || source.mime !== mime || !source.length
+      || source.length !== Number(record.byte_length) || source.length > maxProductAssetBytes) {
       throw new Error("Private file metadata mismatch");
     }
-    const body = new Response(source.Body.transformToWebStream());
+    const body = new Response(source.body);
     bytes = await limitedBytes(body, maxProductAssetBytes);
-    if (bytes.byteLength !== source.ContentLength) throw new Error("Private file size mismatch");
+    if (bytes.byteLength !== source.length) throw new Error("Private file size mismatch");
   } catch { throw new MediaError("Could not read the original draft from private storage. It was not changed.", 503); }
   const media = await prepareProductMedia(productId, imageId, bytes, mime);
 

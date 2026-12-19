@@ -1,4 +1,3 @@
-import { HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import {
   deleteProductImage, getProductImageById, getProductImages, registerPublishedProductImage, reorderProductImages,
   setPrimaryProductImage, updateProductImage,
@@ -10,7 +9,7 @@ import { prepareProductMedia } from "@/lib/admin/prepare-product-media";
 import { headPublicProductFile, listPublicProductFiles } from "@/lib/r2/product-media-bucket";
 import { isProductAssetKey, productImagePath, publishedProductKey } from "@/lib/r2/public-product-assets";
 import { publishProductImageDraft } from "@/lib/admin/publish-product-image";
-import { getR2, getPrivateR2BucketName } from "@/lib/r2/client";
+import { privateObjectBucket } from "@/lib/r2/private-object-bucket";
 import {
   authorizeMedia, canonicalPublicUrl, isAssetMime, limitedBytes, logProductMedia,
   maxProductAssetBytes, MediaError, mediaFailure, mediaMutation, mediaResponse,
@@ -26,15 +25,21 @@ export async function GET(request: Request, { params }: RouteContext) {
     const query = new URL(request.url).searchParams;
     if (query.get("published") === "1") {
       const prefixes = [`product/${productId}/`, `garieva-prince/media/products/${productId}/`];
-      let results;
-      try { results = await Promise.all(prefixes.map(listPublicProductFiles)); }
+      let results, rows;
+      try { [results, rows] = await Promise.all([Promise.all(prefixes.map(listPublicProductFiles)), getProductImages(productId)]); }
       catch { throw new MediaError("Could not read the storefront media bucket. New uploads do not need this list.", 503); }
+      const attached = new Map(rows.flatMap(row => {
+        const key = publishedProductKey(row.url, process.env.R2_PUBLIC_BASE_URL, productId);
+        return key ? [[key, row.media_type] as const] : [];
+      }));
       const assets = results.flatMap(({ files }) => files.flatMap(({ key, size }) => {
         if (!key || !size || !isProductAssetKey(key, productId)) return [];
         const extension = key.split(".").at(-1)?.toLowerCase();
-        const type = extension === "gif" ? "gif" : extension === "mp4" || extension === "webm" ? "video"
-          : extension && ["avif", "jpg", "jpeg", "png", "webp", "img"].includes(extension) ? "image" : null;
-        return type ? [{ name: key.split("/").at(-1), url: productImagePath(productId, key), type }] : [];
+        const type = attached.get(key) ?? (extension === "gif" ? "gif" : extension === "mp4" || extension === "webm" ? "video"
+          : extension && ["avif", "jpg", "jpeg", "png", "webp", "img"].includes(extension) ? "image" : null);
+        return type ? [{ name: key.split("/").at(-1), url: productImagePath(productId, key),
+          preview: `/api/admin/products/${encodeURIComponent(productId)}/images/reuse-preview?key=${encodeURIComponent(key)}`,
+          attached: attached.has(key), type }] : [];
       }));
       return mediaResponse(true, "Existing storefront files loaded.", { assets, truncated: results.some(result => result.truncated) });
     }
@@ -86,8 +91,8 @@ export async function POST(request: Request, { params }: RouteContext) {
         const color = await validateColor(value.color_variant, false);
         const key = `product-staging/${productId}/${value.id}`;
         try {
-          const object = await getR2().send(new HeadObjectCommand({ Bucket: getPrivateR2BucketName(), Key: key }));
-          if (object.ContentType !== candidate.content_type || !object.ContentLength || object.ContentLength !== Number(candidate.byte_length) || object.ContentLength > maxProductAssetBytes) throw new Error();
+          const object = await privateObjectBucket().head(key);
+          if (!object || object.mime !== candidate.content_type || !object.length || object.length !== Number(candidate.byte_length) || object.length > maxProductAssetBytes) throw new Error();
         } catch { throw new MediaError("The saved draft could not be read from private storage. Nothing was changed.", 503); }
         const [attached] = await db.batch([
           { query: `INSERT INTO product_images (id,product_id,media_type,url,color_variant,sort_order)
@@ -188,8 +193,8 @@ export async function POST(request: Request, { params }: RouteContext) {
       return response;
     }
     const objectKey = `cms-product-private/${productId}/${id}.${asset.extension}`;
-    let bucket, client;
-    try { bucket = getPrivateR2BucketName(); client = getR2(); }
+    let storage;
+    try { storage = privateObjectBucket(); }
     catch (error) {
       if (!(error instanceof ConfigurationError)) throw error;
       return mediaResponse(false, "Private upload storage is not configured. This file was not saved. Ask the owner to check the private media bucket and credentials, then retry here.", { canRetry: true }, 503);
@@ -208,10 +213,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     if (reserved !== 1) throw new MediaError("Gallery or upload limit reached, or the product is unavailable.", 409);
 
     try {
-      await client.send(new PutObjectCommand({
-        Bucket: bucket, Key: objectKey, ContentType: asset.mime, Body: bytes,
-        CacheControl: "private, no-store", ContentLength: bytes.byteLength,
-      }));
+      await storage.put(objectKey, asset.mime, bytes);
       await db.batch([
         { query: `INSERT INTO product_images (id,product_id,media_type,url,color_variant,sort_order)
           VALUES (?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1) + 1 FROM product_images WHERE product_id=?))`,

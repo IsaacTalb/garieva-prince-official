@@ -1,8 +1,7 @@
 import { adminError, adminMutation } from "@/lib/admin/api-response";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { AccessError, requireAdmin } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/d1/client";
-import { getR2, getR2Configuration } from "@/lib/r2/client";
+import { privateObjectBucket } from "@/lib/r2/private-object-bucket";
 import { stageProductImage } from "@/lib/admin/media-staging";
 export async function POST(request: Request) {
  try {
@@ -21,7 +20,7 @@ export async function POST(request: Request) {
       params: [r.id,r.productId,r.actorId,r.key,r.contentType,r.size,r.productId,r.productId,r.actorId] }]);
     return changes === 1;
    },
-   put: async (key, type, bytes) => { await getR2().send(new PutObjectCommand({ Bucket: getR2Configuration().R2_PRIVATE_BUCKET_NAME, Key: key, ContentType: type, Body: bytes, CacheControl: "private, no-store" })); },
+   put: (key, type, bytes) => privateObjectBucket().put(key, type, bytes),
    mark: async (id, state) => { await getDatabase()`UPDATE product_media_staging SET state=${state} WHERE id=${id}`; },
   });
   const result = await response.json() as { error?: string; id?: string; state?: string; published?: boolean };

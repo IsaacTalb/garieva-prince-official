@@ -1,0 +1,130 @@
+.list {
+  display: grid;
+  gap: clamp(1.5rem, 5vw, 4rem);
+}
+
+.card {
+  min-inline-size: 0;
+}
+
+.stage {
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  align-items: end;
+  min-block-size: clamp(23rem, 54vw, 39rem);
+  padding: clamp(1.25rem, 5vw, 4.25rem);
+  overflow: hidden;
+  border-radius: clamp(1.25rem, 3vw, 2.5rem);
+  color: #fff;
+  background: radial-gradient(ellipse at top right, #48484b, #151515 64%);
+}
+
+.stage::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgb(0 0 0 / 48%) 42%, rgb(0 0 0 / 92%));
+}
+
+.stage[data-media="gif"],
+.stage[data-media="video"] {
+  padding-block-end: max(4.75rem, 6vw);
+}
+
+.media {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+}
+
+.media > :is(img, video) {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.copy {
+  display: grid;
+  justify-items: start;
+  gap: .7rem;
+  inline-size: fit-content;
+  max-inline-size: min(100%, 47rem);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  padding: clamp(.75rem, 2vw, 1.25rem);
+  margin: calc(-1 * clamp(.75rem, 2vw, 1.25rem));
+  border-radius: 1rem;
+  background: rgb(0 0 0 / 60%);
+}
+
+.copy h2 {
+  margin: 0;
+  font-size: clamp(2.6rem, 8vw, 6.8rem);
+  font-weight: 760;
+  line-height: .94;
+  letter-spacing: -.07em;
+  text-wrap: balance;
+}
+
+.copy p {
+  max-inline-size: 48ch;
+  margin: 0;
+  color: #fafafa;
+}
+
+.copy time {
+  font-size: .875rem;
+  color: #eee;
+}
+
+.status, .motion {
+  padding: .45rem .75rem;
+  border: 1px solid rgb(255 255 255 / 48%);
+  border-radius: 1000px;
+  color: #fff;
+  background: rgb(18 18 18 / 78%);
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.status {
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.motion {
+  position: absolute;
+  inset-inline-end: 1rem;
+  inset-block-end: 1rem;
+  min-block-size: 44px;
+}
+
+.products {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+  margin-block-start: .85rem;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.products a {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-inline: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1000px;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.motion:focus-visible,
+.products a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}

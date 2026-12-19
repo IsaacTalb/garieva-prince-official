@@ -1,7 +1,10 @@
+import { getDatabase } from "@/lib/db/d1/client";
 import { AccountProfileShell } from "@/components/account/account-profile-shell";
 import styles from "@/components/account/account-profile-shell.module.css";
 import { ProfileAvatarForm } from "@/components/account/profile-avatar-form";
 import { managedAvatarVersion } from "@/lib/account/avatar-path";
+import { PublicProfileSettings } from "@/components/account/public-profile-settings";
+import { getPublicProfileConsent } from "@/lib/db/d1/public-profiles";
 import { ProfileForm } from "@/components/account/profile-form";
 import { requirePageUser } from "@/lib/auth/session";
 import type { ProfileInput } from "@/schemas/user";
@@ -10,6 +13,7 @@ export const metadata = { title: "Profile settings" };
 
 export default async function AccountProfilePage() {
   const user = await requirePageUser();
+  const sharing = await getPublicProfileConsent(user.id, getDatabase());
   const profile: ProfileInput = {
     display_name: user.display_name ?? "",
     username: user.username,
@@ -35,6 +39,7 @@ export default async function AccountProfilePage() {
         <p>Manage your personal details and what others can see.</p>
         {user.email && <p>Account email: {user.email}</p>}
         <ProfileAvatarForm key={user.id} initialAvatar={user.avatar_url} />
+        <PublicProfileSettings key={JSON.stringify(sharing)} sharing={sharing} />
         <ProfileForm initialProfile={profile} privateAvatar={Boolean(managedAvatarVersion(user.avatar_url))} />
       </section>
       <form action="/api/auth/logout" method="post" className={styles.utility}>

@@ -11,7 +11,7 @@ import { garmentView, garmentViews } from "@/lib/garment-view";
 import type { ProductImage } from "@/lib/db/d1/product_images";
 import styles from "./product-gallery-manager.module.css";
 
-type PublishedAsset = { name: string; url: string; type: "image" | "gif" | "video" };
+type PublishedAsset = { name: string; url: string; preview: string; attached: boolean; type: "image" | "gif" | "video" };
 
 type Payload = { success: boolean; message: string; data: unknown };
 
@@ -40,6 +40,7 @@ export function ProductGalleryManager({ productId, colorways, activeColorways, p
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [published, setPublished] = useState<PublishedAsset[]>([]);
+  const [missingReusePreviews, setMissingReusePreviews] = useState<Record<string, boolean>>({});
   const [publicationNote, setPublicationNote] = useState("");
   const [assetUrl, setAssetUrl] = useState("");
   const [assetType, setAssetType] = useState<PublishedAsset["type"]>("image");
@@ -70,6 +71,7 @@ export function ProductGalleryManager({ productId, colorways, activeColorways, p
     setAssetUrl("");
     setAssetType("image");
     setPublished([]);
+    setMissingReusePreviews({});
     setPublicationNote("Looking for this product’s published files…");
     setPanel({ kind: "register" });
     try {
@@ -77,7 +79,8 @@ export function ProductGalleryManager({ productId, colorways, activeColorways, p
       const { assets, truncated } = payload.data as { assets: PublishedAsset[]; truncated: boolean };
       setPublished(assets);
       setPublicationNote(truncated ? "Showing the first stored files for this product."
-        : assets.length ? "Choose an existing file to attach to this product." : "No existing files found. Use Upload to add your files.");
+        : assets.some(asset => !asset.attached) ? "Choose an existing file to attach to this product."
+          : assets.length ? "All of these files are already attached. Add new files under Photos & video." : "No existing files found. Use Upload to add your files.");
     } catch (cause) { setPublicationNote(cause instanceof Error ? cause.message : "Could not list existing files. Use Upload to add new files."); }
   }
 
@@ -319,10 +322,27 @@ export function ProductGalleryManager({ productId, colorways, activeColorways, p
             : <>
               {panel.kind === "register" && <>
                 <p role="status">{publicationNote}</p>
-                {published.length > 0 && <label>Published files<select value={published.some(({ url }) => url === assetUrl) ? assetUrl : ""} onChange={(event) => {
-                  const asset = published.find(({ url }) => url === event.target.value);
-                  if (asset) { setAssetUrl(asset.url); setAssetType(asset.type); }
-                }}><option value="">Choose a published file</option>{published.map(({ name, url }) => <option key={url} value={url}>{name}</option>)}</select></label>}
+                {published.length > 0 && <fieldset className={styles.reusePicker}>
+                  <legend>Published files</legend>
+                  <div className={styles.reuseGrid}>
+                    {published.map(({ name, url, preview, type, attached }, index) => (
+                      <label key={url} className={styles.reuseOption}>
+                        <input type="radio" name="published-file" value={url} checked={assetUrl === url} disabled={busy || attached}
+                          aria-label={`Select ${type} ${index + 1}: ${name}`}
+                          onChange={() => { setAssetUrl(url); setAssetType(type); }} />
+                        <div className={styles.preview}>
+                          {missingReusePreviews[url] ? <span>Preview unavailable</span> : type === "video" ? <>
+                            {assetUrl === url ? <video src={preview} controls preload="metadata" aria-label={`Video ${index + 1} preview`}
+                              onError={() => setMissingReusePreviews(current => ({ ...current, [url]: true }))} />
+                              : <Film aria-label="Video" />}
+                          </> : <img src={preview} loading="lazy" alt=""
+                            onError={() => setMissingReusePreviews(current => ({ ...current, [url]: true }))} />}
+                        </div>
+                        <span title={name}>{type === "gif" ? "GIF" : type === "video" ? "Video" : "Photo"} {index + 1}{attached && <small> · Attached</small>}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>}
               </>}
               {(panel.kind === "edit" ? panel.row.media_type : assetType) === "image" && <label>Photo view
                 <select name="view" defaultValue={panel.kind === "edit" ? garmentView(panel.row) ?? "detail" : "detail"}>
@@ -340,7 +360,7 @@ export function ProductGalleryManager({ productId, colorways, activeColorways, p
                 </select>
               </label>}
             </>}
-          <footer><button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button><button type="submit" disabled={busy || (panel.kind === "register" && !assetUrl)}>{busy ? "Working…" : panel.kind === "delete" ? "Remove asset" : "Save asset"}</button></footer>
+          <footer><button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button><button type="submit" disabled={busy || (panel.kind === "register" && !assetUrl)}>{busy ? "Working…" : panel.kind === "delete" ? "Remove asset" : panel.kind === "register" ? "Attach selected file" : "Save asset"}</button></footer>
         </form>}
       </dialog>
     </section>
